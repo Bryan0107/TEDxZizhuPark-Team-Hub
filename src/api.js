@@ -8,6 +8,27 @@ export const DB = 'tedx_team_hub';
 const client = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT);
 export const tables = new TablesDB(client);
 
+/* ── 全局反馈总线：让读写失败不再只停留在 console ────────────────── */
+const apiListeners = new Set();
+/** 订阅数据层事件：{ type:'error', message } | { type:'sync', active:boolean } */
+export const subscribeApiEvents = fn => {
+  apiListeners.add(fn);
+  return () => apiListeners.delete(fn);
+};
+const emitApiEvent = event => {
+  apiListeners.forEach(fn => { try { fn(event); } catch { /* 单个监听器异常不影响其他订阅者 */ } });
+};
+export const reportApiError = (message, meta = {}) => emitApiEvent({ type: 'error', message, ...meta });
+let activeReads = 0;
+const beginRead = () => { activeReads += 1; if (activeReads === 1) emitApiEvent({ type: 'sync', active: true }); };
+const endRead = () => { activeReads = Math.max(0, activeReads - 1); if (activeReads === 0) emitApiEvent({ type: 'sync', active: false }); };
+const TABLE_LABEL = {
+  teams: '团队', members: '成员', reports: '月报', tasks: '任务', events: '活动', event_signups: '活动报名',
+  points_transactions: '积分流水', point_appeals: '积分申诉', inbox_messages: '站内通知', reserve_volunteers: '后备志愿者',
+  teams_members: '团队成员', monthly_member_records: '月报成员记录', app_settings: '系统设置', points_rules: '积分规则',
+};
+const tableLabel = table => TABLE_LABEL[table] || '数据';
+
 /**
  * 表权限收紧到 users 之后，飞书登录的用户在 Appwrite 侧仍是匿名身份。
  * 服务端会随 /api/session 下发一个 Appwrite 会话密钥，这里挂到 SDK 上，
@@ -49,8 +70,8 @@ const TABLE_COLUMNS = {
   member_stories: ['member_id', 'term_id', 'title', 'content', 'cover_image', 'submission_status', 'visibility', 'authorization_status', 'created_at'],
   // 开放麦：前端统一走 /api/openmic/*，这里登记列名便于数据备份与结构对齐。
   openmic_events: ['title', 'year', 'event_date', 'start_time', 'venue', 'status', 'checkin_open', 'description', 'created_at', 'created_by'],
-  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'batch', 'topic', 'background', 'order_no', 'created_at'],
-  openmic_checkins: ['event_id', 'participant_id', 'checked_at', 'channel', 'operator'],
+  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'batch', 'phone', 'topic', 'background', 'order_no', 'created_at'],
+  openmic_checkins: ['event_id', 'participant_id', 'checked_at', 'channel', 'operator', 'note'],
   openmic_judges: ['name', 'email', 'feishu_open_id', 'member_id', 'title', 'active', 'created_at'],
   openmic_scores: ['event_id', 'participant_id', 'judge_id', 'judge_name', 'scores_json', 'total', 'note', 'status', 'rubric_version', 'created_at', 'updated_at'],
   openmic_rubrics: ['version', 'title', 'rubric_json', 'updated_at', 'updated_by'],
@@ -89,20 +110,25 @@ export async function fetchTable(table) {
   // Appwrite 列表接口默认只返回 25 条，需要显式分页拉全量。
   const pageSize = 100;
   const all = [];
-  for (let offset = 0; offset < 5000; offset += pageSize) {
-    const res = await tables.listRows({
-      databaseId: DB,
-      tableId: table,
-      queries: [
-        JSON.stringify({ method: 'limit', values: [pageSize] }),
-        JSON.stringify({ method: 'offset', values: [offset] }),
-      ],
-    });
-    const rows = res.rows || [];
-    all.push(...rows);
-    if (rows.length < pageSize) break;
+  beginRead();
+  try {
+    for (let offset = 0; offset < 5000; offset += pageSize) {
+      const res = await tables.listRows({
+        databaseId: DB,
+        tableId: table,
+        queries: [
+          JSON.stringify({ method: 'limit', values: [pageSize] }),
+          JSON.stringify({ method: 'offset', values: [offset] }),
+        ],
+      });
+      const rows = res.rows || [];
+      all.push(...rows);
+      if (rows.length < pageSize) break;
+    }
+    return all.map(row => cleanRow(row, table));
+  } finally {
+    endRead();
   }
-  return all.map(row => cleanRow(row, table));
 }
 
 const encodeRow = (table, item, rowId) => {
@@ -150,6 +176,7 @@ async function upsertItem(table, item) {
       catch (createErr) {
         const composed = new Error(`${err?.message || err} | update: ${updateErr?.message || updateErr} | create: ${createErr?.message || createErr}`);
         composed.code = createErr?.code || updateErr?.code || err?.code;
+        reportApiError(`「${tableLabel(table)}」保存失败，请检查网络后重试；若仍失败请联系管理员。`, { table, code: composed.code });
         throw composed;
       }
     }
@@ -166,12 +193,20 @@ export async function syncTable(table, items) {
     results.push(...await Promise.allSettled(chunk.map(item => upsertItem(table, item))));
   }
   const failed = results.filter(r => r.status === 'rejected');
-  if (failed.length) console.warn(`[Team Hub] ${table} 同步有 ${failed.length} 行失败`, failed[0].reason);
+  if (failed.length) {
+    console.warn(`[Team Hub] ${table} 同步有 ${failed.length} 行失败`, failed[0].reason);
+    reportApiError(`有 ${failed.length} 条「${tableLabel(table)}」未保存成功，请检查网络后重试。`, { table, failed: failed.length });
+  }
   return failed.length === 0;
 }
 
 export async function removeRow(table, id) {
-  await tables.deleteRow({ databaseId: DB, tableId: table, rowId: String(id) }).catch(() => {});
+  try {
+    await tables.deleteRow({ databaseId: DB, tableId: table, rowId: String(id) });
+  } catch (err) {
+    reportApiError(`删除「${tableLabel(table)}」失败，请稍后重试。`, { table });
+    throw err;
+  }
 }
 
 // 通用单行写入（纪念馆：届次编辑、故事投稿、授权状态等）。

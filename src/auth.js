@@ -4,7 +4,7 @@ import { APPWRITE_ENDPOINT, APPWRITE_PROJECT } from './api';
 const client = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT);
 const account = new Account(client);
 
-const ROLE_LABEL = { admin: '超级管理员', leader: '团队组长', member: '普通成员', judge: '开放麦评委' };
+const ROLE_LABEL = { admin: '管理员', leader: '团队组长', member: '普通成员', judge: '开放麦评委' };
 
 const normalize = (me, prefs = {}) => ({
   id: me.$id,

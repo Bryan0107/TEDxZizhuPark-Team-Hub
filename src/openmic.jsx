@@ -15,6 +15,7 @@ import {
   Save, Search, Send, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star, Trash2, Trophy,
   Upload, UserCheck, UserRound, Users, X,
 } from 'lucide-react';
+import { useDialogA11y } from './a11y';
 
 const OM_API = '/api/openmic';
 const pad2 = n => String(n).padStart(2, '0');
@@ -76,17 +77,13 @@ function downloadCsv(filename, rows) {
 }
 
 function OmModal({ title, subtitle, onClose, children, footer, size = 'md' }) {
-  useEffect(() => {
-    const fn = e => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const dialogRef = useDialogA11y(onClose);
   return (
     <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={`modal modal-${size} om-modal`}>
+      <div className={`modal modal-${size} om-modal`} role="dialog" aria-modal="true" aria-label={title} ref={dialogRef} tabIndex={-1}>
         <div className="modal-header">
           <div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
-          <button className="icon-button" onClick={onClose} aria-label="close"><X size={20} /></button>
+          <button type="button" className="icon-button" onClick={onClose} aria-label="关闭弹窗 / Close dialog"><X size={20} aria-hidden="true" /></button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
@@ -106,9 +103,165 @@ function useStoredLang() {
   return [lang, change];
 }
 
+function OmPageSkeleton({ isEn }) {
+  return (
+    <div className="page om-page" aria-busy="true" aria-label={L(isEn, '正在加载', 'Loading')}>
+      <div className="om-skel-head"><i /><i /></div>
+      <div className="om-skel-cards">{[0, 1, 2, 3].map(n => <i key={n} />)}</div>
+      <div className="om-skel-body"><i /><i /><i /></div>
+    </div>
+  );
+}
+
+function OpenMicQrModal({ event, isEn, onClose, notify }) {
+  const dialogRef = useDialogA11y(onClose);
+  const [src, setSrc] = useState('');
+  const url = `${window.location.origin}/openmic/checkin?event=${encodeURIComponent(event.id)}`;
+  useEffect(() => {
+    let alive = true;
+    import('qrcode')
+      .then(mod => mod.toDataURL(url, { margin: 1, width: 440, errorCorrectionLevel: 'M' }))
+      .then(data => { if (alive) setSrc(data); })
+      .catch(() => { if (alive) setSrc(''); });
+    return () => { alive = false; };
+  }, [url]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      notify(L(isEn, '签到链接已复制', 'Check-in link copied'));
+    } catch {
+      notify(L(isEn, '复制失败，请手动选择链接复制', 'Copy failed, please select and copy the link manually'));
+    }
+  };
+  return (
+    <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="modal modal-md om-modal" role="dialog" aria-modal="true" aria-labelledby="om-qr-title" ref={dialogRef} tabIndex={-1}>
+        <div className="modal-header">
+          <div><h2 id="om-qr-title">{L(isEn, '开放麦签到二维码', 'Open Mic check-in QR')}</h2><p>{event.title}</p></div>
+          <button type="button" className="icon-button" onClick={onClose} aria-label={L(isEn, '关闭', 'Close')}><X size={20} /></button>
+        </div>
+        <div className="modal-body">
+          <div className="om-qr-wrap">
+            {src ? <img src={src} alt={L(isEn, '开放麦签到二维码', 'Open Mic check-in QR code')} className="om-qr-img" /> : <div className="om-qr-placeholder">{L(isEn, '正在生成二维码…', 'Generating QR code…')}</div>}
+            <code className="om-qr-url">{url}</code>
+            <p className="om-muted">{L(isEn, '参与者扫码后选择姓名，并输入联系电话后四位即可完成签到。', 'Participants scan the code, select their name, and enter the last 4 digits of their phone to check in.')}</p>
+            <div className="om-qr-actions">
+              <button type="button" className="button button-secondary" onClick={copy}><Copy size={15} />{L(isEn, '复制链接', 'Copy link')}</button>
+              {src && <a className="button button-primary" href={src} download={`开放麦签到二维码_${event.title}.png`}><Download size={15} />{L(isEn, '下载二维码', 'Download PNG')}</a>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ============================================================
- * 1. 参与者自助签到端（公开）
+ * 1. 参与者自助签到端（公开，精简流程）
+ *    选姓名 → 填写联系电话后四位 → 勾选到达确认 → 签到成功提示领取材料
  * ============================================================ */
+
+function CheckinDialog({ person, event, isEn, onClose, onDone }) {
+  const dialogRef = useDialogA11y(onClose);
+  const [phoneLast4, setPhoneLast4] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const inputRef = useRef(null);
+  const alreadyChecked = Boolean(person.checked_in);
+
+  const submit = async () => {
+    if (submitting || alreadyChecked) return;
+    if (!/^\d{4}$/.test(phoneLast4)) {
+      setError(L(isEn, '请输入联系电话后四位（4 位数字）', 'Enter the last 4 digits of your phone'));
+      inputRef.current?.focus();
+      return;
+    }
+    if (!confirmed) {
+      setError(L(isEn, '请先勾选「我已到达现场」', 'Please confirm you are on site first'));
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    const res = await api(`${OM_API}/checkin`, {
+      method: 'POST',
+      body: JSON.stringify({ eventId: event.id, participantId: person.id, phoneLast4, confirmed: true }),
+    });
+    setSubmitting(false);
+    if (!res.ok) {
+      setError(res.message || L(isEn, '签到失败，请核对后重试或联系现场工作人员', 'Check-in failed. Please check and try again, or ask on-site staff.'));
+      if (res.error === 'PHONE_MISMATCH' || res.error === 'INVALID_PHONE_LAST4') {
+        setTimeout(() => { inputRef.current?.focus(); inputRef.current?.select?.(); }, 30);
+      }
+      return;
+    }
+    onDone(res);
+  };
+
+  return (
+    <div className="modal-backdrop om-checkin-modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="om-checkin-sheet" role="dialog" aria-modal="true" aria-labelledby="om-checkin-title" ref={dialogRef} tabIndex={-1}>
+        <button type="button" className="om-sheet-close" onClick={onClose} aria-label={L(isEn, '关闭', 'Close')}><X size={22} aria-hidden="true" /></button>
+        {alreadyChecked ? (
+          <>
+            <div className="om-success-mark small" aria-hidden="true"><Check size={24} /></div>
+            <h2 id="om-checkin-title">{person.name}</h2>
+            <p className="om-sheet-sub">{L(isEn, '你已完成签到，无需重复操作。', 'You have already checked in.')}</p>
+            <div className="om-notice-box compact">
+              <div className="om-notice-title"><BookOpen size={18} aria-hidden="true" /><span>{L(isEn, '请到旁边领取', 'Collect at the side desk')}</span></div>
+              <ol>
+                <li><strong>{L(isEn, '温馨提示', 'Warm Tips')}</strong></li>
+                <li><strong>{L(isEn, '《开放麦个人授权协议》', 'Open Mic Personal Authorization Agreement')}</strong></li>
+              </ol>
+            </div>
+            <button type="button" className="om-btn-primary om-btn-wide" onClick={onClose}>{L(isEn, '知道了', 'Got it')}</button>
+          </>
+        ) : (
+          <>
+            <span className="om-kicker">{L(isEn, '确认签到', 'Confirm check-in')}</span>
+            <h2 id="om-checkin-title">{person.name}</h2>
+            <p className="om-sheet-sub">{event.title}</p>
+            <label className="om-phone-field" htmlFor={`om-phone-${person.id}`}>
+              <span>{L(isEn, '联系电话后四位', 'Last 4 digits of your phone')}</span>
+              <input
+                id={`om-phone-${person.id}`}
+                ref={inputRef}
+                data-autofocus
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                pattern="[0-9]*"
+                maxLength={4}
+                placeholder="••••"
+                value={phoneLast4}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'om-checkin-error' : undefined}
+                onChange={e => {
+                  setPhoneLast4(e.target.value.replace(/\D/g, '').slice(0, 4));
+                  if (error) setError('');
+                }}
+                onKeyDown={e => { if (e.key === 'Enter' && phoneLast4.length === 4 && confirmed) submit(); }}
+              />
+            </label>
+            <label className={`om-confirm-check ${confirmed ? 'checked' : ''}`}>
+              <input type="checkbox" checked={confirmed} onChange={e => { setConfirmed(e.target.checked); if (error) setError(''); }} />
+              <span className="om-check-box" aria-hidden="true">{confirmed && <Check size={15} />}</span>
+              <span>{L(isEn, '我已到达现场，确认签到', 'I am at the venue and confirm my check-in')}</span>
+            </label>
+            <div className="om-sheet-hint">
+              <BookOpen size={16} aria-hidden="true" />
+              <span>{L(isEn, '签到后请到旁边领取《温馨提示》和《开放麦个人授权协议》。', 'Collect Warm Tips and the Open Mic Personal Authorization Agreement at the side desk after check-in.')}</span>
+            </div>
+            {error && <div className="om-form-error" id="om-checkin-error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{error}</span></div>}
+            <button type="button" className="om-btn-primary om-btn-wide om-btn-lg" disabled={submitting || phoneLast4.length !== 4 || !confirmed} onClick={submit}>
+              {submitting ? L(isEn, '正在签到…', 'Checking in…') : L(isEn, '确认签到', 'Confirm check-in')}<ArrowRight size={18} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function OpenMicCheckinPage() {
   const [lang, setLang] = useStoredLang();
@@ -116,10 +269,12 @@ export function OpenMicCheckinPage() {
   const [state, setState] = useState({ loading: true, error: '', event: null, participants: [] });
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState('');
   const [result, setResult] = useState(null);
+
+  useEffect(() => {
+    document.documentElement.lang = isEn ? 'en' : 'zh-CN';
+    document.title = L(isEn, '开放麦 · 参与者签到', 'Open Mic · Check-in');
+  }, [isEn]);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setState(s => ({ ...s, loading: true, error: '' }));
@@ -127,7 +282,7 @@ export function OpenMicCheckinPage() {
     const ev = params.get('event');
     const res = await api(`${OM_API}/checkin${ev ? `?event=${encodeURIComponent(ev)}` : ''}`);
     if (!res.ok) {
-      setState(s => ({ ...s, loading: false, error: res.message || L(isEn, '签到信息加载失败，请稍后重试', 'Failed to load check-in info') }));
+      setState(s => ({ ...s, loading: false, error: res.message || L(isEn, '签到信息加载失败，请稍后重试', 'Failed to load check-in info. Please try again.') }));
       return;
     }
     setState({ loading: false, error: '', event: res.event || null, participants: res.participants || [] });
@@ -146,50 +301,26 @@ export function OpenMicCheckinPage() {
 
   const event = state.event;
   const participants = state.participants;
-  const checkedCount = participants.filter(p => p.checked_in).length;
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return participants;
-    return participants.filter(p => p.name.toLowerCase().includes(q) || String(p.order_no || '').includes(q));
+    return participants.filter(p => p.name.toLowerCase().includes(q));
   }, [participants, query]);
 
-  const openPerson = person => {
-    setFormError('');
-    setConfirmed(false);
-    setActive(person);
-  };
-
-  const submitCheckin = async () => {
-    if (!active || !event || !confirmed) return;
-    setSubmitting(true);
-    setFormError('');
-    const res = await api(`${OM_API}/checkin`, {
-      method: 'POST',
-      body: JSON.stringify({ eventId: event.id, participantId: active.id, confirmed: true }),
-    });
-    setSubmitting(false);
-    if (!res.ok) { setFormError(res.message || L(isEn, '签到失败，请重试或联系现场工作人员', 'Check-in failed, please retry or ask on-site staff')); return; }
+  const handleDone = res => {
     setResult(res);
     setActive(null);
-    setConfirmed(false);
-    setState(s => ({ ...s, participants: s.participants.map(p => (p.id === res.participant.id ? { ...p, checked_in: true } : p)) }));
-  };
-
-  const resetToRoster = () => {
-    setResult(null);
-    setQuery('');
-    load({ silent: true });
+    if (res?.participant?.id) {
+      setState(s => ({ ...s, participants: s.participants.map(p => (p.id === res.participant.id ? { ...p, checked_in: true } : p)) }));
+    }
   };
 
   const brandBar = (
     <header className="om-checkin-top">
       <img className="om-checkin-logo" src="/assets/brand-lockup.svg" alt="TEDxZizhuPark" />
-      <div className="om-checkin-top-right">
-        <span className="om-checkin-tagline">Open Mic · 2027 Speaker Pool</span>
-        <button className="language-button om-lang-btn" onClick={() => setLang(isEn ? 'zh' : 'en')}>
-          <Globe2 size={16} /><span>{isEn ? 'English' : '中文'}</span>
-        </button>
-      </div>
+      <button type="button" className="language-button om-lang-btn" aria-label={isEn ? '切换为中文' : 'Switch to English'} onClick={() => setLang(isEn ? 'zh' : 'en')}>
+        <Globe2 size={16} aria-hidden="true" /><span>{isEn ? '中文' : 'EN'}</span>
+      </button>
     </header>
   );
 
@@ -197,7 +328,12 @@ export function OpenMicCheckinPage() {
     return (
       <div className="om-checkin-page">
         {brandBar}
-        <main className="om-checkin-main"><div className="om-checkin-card om-checkin-state"><RefreshCw size={22} className="om-spin" /><p>{L(isEn, '正在加载签到信息…', 'Loading check-in…')}</p></div></main>
+        <main className="om-checkin-main">
+          <div className="om-skeleton-roster" aria-busy="true" aria-label={L(isEn, '正在加载签到信息', 'Loading check-in')}>
+            <i className="om-skel-title" /><i className="om-skel-line" />
+            <div className="om-skel-grid">{[0, 1, 2, 3, 4, 5].map(n => <i key={n} />)}</div>
+          </div>
+        </main>
       </div>
     );
   }
@@ -206,155 +342,102 @@ export function OpenMicCheckinPage() {
     return (
       <div className="om-checkin-page">
         {brandBar}
-        <main className="om-checkin-main">
+        <main className="om-checkin-main om-checkin-main-narrow">
           <div className="om-checkin-card om-checkin-state">
-            <span className="om-state-icon warn"><CircleAlert size={26} /></span>
-            <h2>{L(isEn, '暂时无法加载', 'Unable to load')}</h2>
-            <p>{state.error}</p>
-            <button className="om-btn-primary" onClick={() => load()}><RefreshCw size={17} />{L(isEn, '重新加载', 'Retry')}</button>
+            <span className="om-state-icon warn" aria-hidden="true"><CircleAlert size={24} /></span>
+            <h1>{L(isEn, '暂时无法加载', 'Unable to load')}</h1>
+            <p role="alert">{state.error}</p>
+            <button type="button" className="om-btn-primary" onClick={() => load()}><RefreshCw size={17} aria-hidden="true" />{L(isEn, '重新加载', 'Retry')}</button>
           </div>
         </main>
       </div>
     );
   }
 
-  // 成功签到：页面核心提示 —— 到旁边领取温馨提示与《开放麦个人授权协议》
+  // 成功签到：只保留姓名、时间与领取提示（温馨提示 + 授权协议）
   if (result) {
     return (
       <div className="om-checkin-page">
         {brandBar}
         <main className="om-checkin-main om-checkin-main-narrow">
           <section className="om-checkin-card om-checkin-success">
-            <div className="om-success-mark"><Check size={38} strokeWidth={2.4} /></div>
+            <div className="om-success-mark" aria-hidden="true"><Check size={36} strokeWidth={2.4} /></div>
             <span className="om-kicker">{L(isEn, '已签到', 'Checked in')}</span>
-            <h1>{L(isEn, `${result.participant.name}，签到成功`, `${result.participant.name}, you are checked in`)}</h1>
-            <p className="om-success-time">
-              <Clock3 size={15} />{L(isEn, '签到时间', 'Checked in at')} {fmtDateTime(result.checkedAt, isEn)}
-              {result.already ? L(isEn, '（此前已完成签到）', ' (already checked in earlier)') : ''}
-            </p>
+            <h1>{L(isEn, `${result.participant.name}，签到成功`, `${result.participant.name}, checked in`)}</h1>
+            <p className="om-success-time"><Clock3 size={15} aria-hidden="true" />{fmtDateTime(result.checkedAt, isEn)}</p>
             <div className="om-notice-box">
-              <div className="om-notice-title"><BookOpen size={20} /><span>{L(isEn, '请到旁边领取', 'Please collect at the side desk')}</span></div>
+              <div className="om-notice-title"><BookOpen size={20} aria-hidden="true" /><span>{L(isEn, '请到旁边领取', 'Collect at the side desk')}</span></div>
               <ol>
-                <li><strong>{L(isEn, '温馨提示', 'Warm Tips')}</strong><span>{L(isEn, '了解上台流程、时间提醒与现场注意事项', 'Stage flow, timing reminders and on-site notes')}</span></li>
-                <li><strong>{L(isEn, '《开放麦个人授权协议》', 'Open Mic Personal Authorization Agreement')}</strong><span>{L(isEn, '签署后完成授权，用于影像记录与 2027 年讲者库筛选', 'Sign to authorize recording and 2027 speaker pool review')}</span></li>
+                <li><strong>{L(isEn, '温馨提示', 'Warm Tips')}</strong></li>
+                <li><strong>{L(isEn, '《开放麦个人授权协议》', 'Open Mic Personal Authorization Agreement')}</strong></li>
               </ol>
-              <p className="om-notice-foot">{L(isEn, '领取并签署上述两份材料后，即完成全部签到流程。', 'Collect and sign both items to complete your check-in.')}</p>
+              <p className="om-notice-foot">{L(isEn, '领取并签署后即完成全部签到流程。', 'Collect and sign both items to complete check-in.')}</p>
             </div>
-            <button className="om-btn-primary om-btn-wide" onClick={resetToRoster}>{L(isEn, '完成，返回名单', 'Done, back to list')}<ArrowRight size={17} /></button>
+            <button type="button" className="om-btn-primary om-btn-wide" onClick={() => { setResult(null); setQuery(''); load({ silent: true }); }}>
+              {L(isEn, '完成', 'Done')}<ArrowRight size={17} aria-hidden="true" />
+            </button>
           </section>
         </main>
       </div>
     );
   }
 
-  const windowOpen = event && event.status === 'open' && event.checkin_open;
+  const openNow = event && event.status === 'open' && event.checkin_open;
 
   return (
     <div className="om-checkin-page">
       {brandBar}
       <main className="om-checkin-main">
-        <section className="om-checkin-hero">
-          <span className="om-kicker">TEDxZizhuPark · Open Mic</span>
-          <h1>{L(isEn, '开放麦 · 参与者签到', 'Open Mic · Participant Check-in')}</h1>
-          {event ? (
-            <p className="om-hero-sub">
-              <strong>{event.title}</strong>
-              {eventWhen(event, isEn) && <span>{eventWhen(event, isEn)}</span>}
-            </p>
-          ) : <p className="om-hero-sub">{L(isEn, '当前没有开放签到的活动', 'No event is open for check-in right now')}</p>}
-        </section>
-
         {!event ? (
           <div className="om-checkin-card om-checkin-state">
-            <span className="om-state-icon"><CalendarDays size={26} /></span>
-            <h2>{L(isEn, '签到暂未开放', 'Check-in is not open yet')}</h2>
+            <h1>{L(isEn, '签到暂未开放', 'Check-in is not open yet')}</h1>
             <p>{L(isEn, '请等待现场工作人员通知，或稍后刷新本页面。', 'Please wait for on-site staff or refresh this page later.')}</p>
           </div>
-        ) : !windowOpen ? (
+        ) : !openNow ? (
           <div className="om-checkin-card om-checkin-state">
-            <span className="om-state-icon"><Clock3 size={26} /></span>
-            <h2>{event.status === 'closed' ? L(isEn, '活动已结束', 'Event closed') : event.status === 'draft' ? L(isEn, '活动尚未开始', 'Event not started') : L(isEn, '签到通道已关闭', 'Check-in closed')}</h2>
-            <p>{eventWhen(event, isEn)}</p>
+            <h1>{event.status === 'closed' ? L(isEn, '活动已结束', 'Event closed') : event.status === 'draft' ? L(isEn, '活动尚未开始', 'Event not started') : L(isEn, '签到通道已关闭', 'Check-in closed')}</h1>
+            <p><strong>{event.title}</strong></p>
+            {eventWhen(event, isEn) && <p className="om-muted">{eventWhen(event, isEn)}</p>}
             <p className="om-muted">{event.status === 'closed' ? L(isEn, '签到通道已关闭，感谢参与。', 'The check-in channel is closed. Thanks for joining.') : L(isEn, '签到开放后刷新本页面即可签到。', 'Refresh this page once check-in opens.')}</p>
           </div>
         ) : (
           <section className="om-checkin-card om-roster-card">
-            <div className="om-roster-head">
-              <div>
-                <h2>{L(isEn, '找到你的名字并签到', 'Find your name to check in')}</h2>
-                <p>{L(isEn, '勾选确认即完成签到，随后请到旁边领取温馨提示和《开放麦个人授权协议》。', 'Tick the confirmation to check in, then collect Warm Tips and the Authorization Agreement at the side desk.')}</p>
-              </div>
-              <div className="om-roster-count">
-                <strong>{checkedCount}<small> / {participants.length}</small></strong>
-                <span>{L(isEn, '已签到', 'checked in')}</span>
-              </div>
+            <div className="om-checkin-head">
+              <h1>{L(isEn, '开放麦 · 签到', 'Open Mic · Check-in')}</h1>
+              <p className="om-checkin-event">{event.title}</p>
+              {eventWhen(event, isEn) && <p className="om-checkin-when">{eventWhen(event, isEn)}</p>}
             </div>
-            <div className="om-roster-tools">
-              <label className="om-search">
-                <Search size={18} />
-                <input value={query} onChange={e => setQuery(e.target.value)} placeholder={L(isEn, '搜索姓名或序号', 'Search name or number')} />
-                {query && <button onClick={() => setQuery('')} aria-label="clear"><X size={16} /></button>}
-              </label>
-              <button className="om-btn-ghost" onClick={() => load({ silent: true })}><RefreshCw size={16} />{L(isEn, '刷新', 'Refresh')}</button>
-            </div>
+            <label className="om-search">
+              <Search size={18} aria-hidden="true" />
+              <input value={query} onChange={e => setQuery(e.target.value)} placeholder={L(isEn, '搜索姓名', 'Search your name')} aria-label={L(isEn, '搜索姓名', 'Search your name')} />
+              {query && <button type="button" onClick={() => setQuery('')} aria-label={L(isEn, '清空搜索', 'Clear search')}><X size={16} /></button>}
+            </label>
+            <p className="om-checkin-hint">{L(isEn, '选择你的姓名，输入联系电话后四位完成签到。', 'Select your name and enter the last 4 digits of your phone number.')}</p>
             {participants.length === 0 ? (
               <div className="om-empty-line">{L(isEn, '本场活动名单尚未公布，请联系现场工作人员。', 'The roster is not published yet. Please ask on-site staff.')}</div>
             ) : filtered.length === 0 ? (
-              <div className="om-empty-line">{L(isEn, `没有找到“${query}”，请检查姓名或联系现场工作人员。`, `No match for “${query}”. Check the spelling or ask staff.`)}</div>
+              <div className="om-empty-line">{L(isEn, `没有找到“${query}”，请检查姓名或联系现场工作人员。`, `No match for “${query}”. Check the spelling or ask on-site staff.`)}</div>
             ) : (
-              <div className="om-people-grid">
+              <div className="om-people-grid om-people-grid-simple">
                 {filtered.map(person => (
-                  <button key={person.id} className={`om-person ${person.checked_in ? 'is-checked' : ''}`} onClick={() => openPerson(person)}>
-                    <span className="om-person-no">{person.order_no ? pad2(person.order_no) : '·'}</span>
+                  <button type="button" key={person.id} className={`om-person ${person.checked_in ? 'is-checked' : ''}`} aria-label={`${person.name}，${person.checked_in ? L(isEn, '已签到', 'checked in') : L(isEn, '未签到，点击签到', 'not checked in, check in')}`} onClick={() => setActive(person)}>
                     <span className="om-person-name">{person.name}</span>
                     <span className={`om-person-status ${person.checked_in ? 'green' : ''}`}>{person.checked_in ? L(isEn, '已签到', 'Checked in') : L(isEn, '未签到', 'Not yet')}</span>
-                    <ChevronRight size={17} className="om-person-arrow" />
+                    <ChevronRight size={17} className="om-person-arrow" aria-hidden="true" />
                   </button>
                 ))}
               </div>
             )}
-            <p className="om-roster-foot"><Info size={15} />{L(isEn, '仅显示本场入选参与者的姓名与序号；如重名或找不到姓名，请直接联系现场工作人员。', 'Only names and numbers of selected participants are shown. If you cannot find yourself, please contact on-site staff.')}</p>
+            <div className="om-roster-foot-row">
+              <button type="button" className="om-icon-text-btn" onClick={() => load({ silent: true })}><RefreshCw size={15} aria-hidden="true" />{L(isEn, '刷新名单', 'Refresh')}</button>
+              <span>{L(isEn, '找不到姓名？请联系现场工作人员', 'Can’t find your name? Ask on-site staff')}</span>
+            </div>
           </section>
         )}
       </main>
 
       {active && event && (
-        <div className="modal-backdrop om-checkin-modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) setActive(null); }}>
-          <div className="om-checkin-sheet" role="dialog" aria-modal="true">
-            <button className="om-sheet-close" onClick={() => setActive(null)} aria-label="close"><X size={22} /></button>
-            {active.checked_in ? (
-              <>
-                <div className="om-success-mark small"><Check size={26} /></div>
-                <h2>{active.name}</h2>
-                <p className="om-sheet-sub">{L(isEn, '你已完成签到，无需重复操作。', 'You have already checked in.')}</p>
-                <div className="om-notice-box compact">
-                  <div className="om-notice-title"><BookOpen size={18} /><span>{L(isEn, '别忘了到旁边领取', 'Don’t forget to collect at the side desk')}</span></div>
-                  <ol>
-                    <li><strong>{L(isEn, '温馨提示', 'Warm Tips')}</strong></li>
-                    <li><strong>{L(isEn, '《开放麦个人授权协议》', 'Open Mic Personal Authorization Agreement')}</strong></li>
-                  </ol>
-                </div>
-                <button className="om-btn-primary om-btn-wide" onClick={() => setActive(null)}>{L(isEn, '知道了', 'Got it')}</button>
-              </>
-            ) : (
-              <>
-                <span className="om-kicker">{L(isEn, '确认签到', 'Confirm check-in')}</span>
-                <h2>{active.name}</h2>
-                <p className="om-sheet-sub">{active.order_no ? `${L(isEn, '序号', 'No.')} ${pad2(active.order_no)} · ` : ''}{event.title}</p>
-                <label className={`om-confirm-check ${confirmed ? 'checked' : ''}`}>
-                  <input type="checkbox" checked={confirmed} onChange={e => { setConfirmed(e.target.checked); setFormError(''); }} />
-                  <span className="om-check-box">{confirmed && <Check size={15} />}</span>
-                  <span>{L(isEn, '我已到达活动现场，确认完成签到', 'I am at the venue and confirm my check-in')}</span>
-                </label>
-                <div className="om-sheet-hint"><BookOpen size={16} /><span>{L(isEn, '签到后请到旁边领取《温馨提示》和《开放麦个人授权协议》，领取并签署后即完成全部签到流程。', 'After checking in, collect Warm Tips and the Open Mic Personal Authorization Agreement at the side desk.')}</span></div>
-                {formError && <div className="om-form-error"><CircleAlert size={16} /><span>{formError}</span></div>}
-                <button className="om-btn-primary om-btn-wide om-btn-lg" disabled={!confirmed || submitting} onClick={submitCheckin}>
-                  {submitting ? L(isEn, '正在签到…', 'Checking in…') : L(isEn, '确认签到', 'Confirm check-in')}<ArrowRight size={18} />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <CheckinDialog person={active} event={event} isEn={isEn} onClose={() => setActive(null)} onDone={handleDone} />
       )}
     </div>
   );
@@ -504,7 +587,7 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
   }), [participants, query, filter, data]);
 
   if (state.loading && !data) {
-    return <div className="page om-page"><div className="card om-loading"><RefreshCw size={20} className="om-spin" /><span>{L(isEn, '正在加载评委台…', 'Loading judge console…')}</span></div></div>;
+    return <OmPageSkeleton isEn={isEn} />;
   }
 
   if (state.error) {
@@ -782,7 +865,7 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
  * ============================================================ */
 
 const EMPTY_EVENT = { id: '', title: '', year: new Date().getFullYear() + 1, event_date: '', start_time: '19:00', venue: '', status: 'draft', checkin_open: true, description: '' };
-const EMPTY_PARTICIPANT = { id: '', name: '', english: '', school: '', grade: '', batch: '', topic: '', background: '', order_no: '' };
+const EMPTY_PARTICIPANT = { id: '', name: '', english: '', school: '', grade: '', batch: '', phone: '', topic: '', background: '', order_no: '' };
 const EMPTY_JUDGE = { id: '', name: '', email: '', feishu_open_id: '', member_id: '', title: '', active: true };
 
 export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
@@ -803,6 +886,8 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
   const [importErrors, setImportErrors] = useState([]);
   const [resultId, setResultId] = useState('');
   const [sortByAvg, setSortByAvg] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [publishConfirm, setPublishConfirm] = useState(null);
 
   const load = useCallback(async (ev = '', { silent = false } = {}) => {
     if (!silent) setState(s => ({ ...s, loading: true, error: null }));
@@ -844,12 +929,19 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
   const refresh = async (ev = eventId) => { await load(ev, { silent: true }); };
 
   // ── 活动 ──
-  const saveEvent = async eventForm => {
+  const saveEvent = async (eventForm, { skipConfirm = false } = {}) => {
+    // 从非「进行中」切到「进行中」前二次确认，说明开放后的对外影响。
+    if (!skipConfirm && eventForm.status === 'open' && event?.status !== 'open') {
+      setModal(null);
+      setPublishConfirm(eventForm);
+      return;
+    }
     setBusy(true);
     const res = await api(`${OM_API}/admin`, { method: 'POST', body: JSON.stringify({ action: 'saveEvent', event: eventForm }) });
     setBusy(false);
     if (!res.ok) { notify(res.message || L(isEn, '保存失败', 'Save failed')); return; }
     setModal(null);
+    setPublishConfirm(null);
     notify(L(isEn, eventForm.id ? '活动信息已更新' : '活动已创建', eventForm.id ? 'Event updated' : 'Event created'));
     const nextId = res.id || eventId;
     setEventId(nextId);
@@ -932,6 +1024,30 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
     if (!res.ok) { notify(res.message || L(isEn, '删除失败', 'Delete failed')); return; }
     setConfirm(null);
     notify(L(isEn, '评委已移出名单（历史评分保留）', 'Judge removed (past scores kept)'));
+    await refresh();
+  };
+
+  // ── 现场代签 / 撤销签到（管理员） ──
+  const manualCheckin = async (participant, note) => {
+    setBusy(true);
+    const res = await api(`${OM_API}/admin`, { method: 'POST', body: JSON.stringify({ action: 'manualCheckin', participantId: participant.id, note }) });
+    setBusy(false);
+    if (!res.ok) { notify(res.message || L(isEn, '代签失败', 'Manual check-in failed')); return; }
+    setModal(null);
+    notify(res.already
+      ? L(isEn, `${participant.name} 此前已签到，已补充代签信息`, `${participant.name} was already checked in; staff info updated`)
+      : L(isEn, `已为 ${participant.name} 完成现场代签`, `${participant.name} checked in by staff`));
+    await refresh();
+  };
+
+  const undoCheckin = async () => {
+    if (!confirm) return;
+    setBusy(true);
+    const res = await api(`${OM_API}/admin`, { method: 'POST', body: JSON.stringify({ action: 'undoCheckin', participantId: confirm.id }) });
+    setBusy(false);
+    if (!res.ok) { notify(res.message || L(isEn, '撤销失败', 'Undo failed')); return; }
+    setConfirm(null);
+    notify(L(isEn, `已撤销 ${confirm.name} 的签到记录`, `Check-in undone for ${confirm.name}`));
     await refresh();
   };
 
@@ -1092,7 +1208,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
   };
 
   if (state.loading && !data) {
-    return <div className="page om-page"><div className="card om-loading"><RefreshCw size={20} className="om-spin" /><span>{L(isEn, '正在加载开放麦管理后台…', 'Loading Open Mic admin…')}</span></div></div>;
+    return <OmPageSkeleton isEn={isEn} />;
   }
   if (state.error) {
     return (
@@ -1137,7 +1253,8 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
           )}
           <button className="button button-secondary" onClick={openEventModal}>{event ? <Settings2 size={15} /> : <Plus size={15} />}{event ? L(isEn, '活动设置', 'Event settings') : L(isEn, '新建活动', 'New event')}</button>
           {event && <button className="button button-secondary" onClick={() => setModal({ type: 'event', data: { ...EMPTY_EVENT, title: '', event_date: '', venue: '' } })}><Plus size={15} />{L(isEn, '新建活动', 'New event')}</button>}
-          {event && <button className="button button-secondary" onClick={() => window.open(`/openmic/checkin?event=${encodeURIComponent(event.id)}`, '_blank', 'noopener')}><QrCode size={15} />{L(isEn, '签到页', 'Check-in page')}</button>}
+          {event && <button className="button button-primary" onClick={() => setQrOpen(true)}><QrCode size={15} />{L(isEn, '签到二维码', 'Check-in QR')}</button>}
+          {event && <button className="button button-secondary" onClick={() => window.open(`/openmic/checkin?event=${encodeURIComponent(event.id)}`, '_blank', 'noopener')}><ExternalLink size={15} />{L(isEn, '打开签到页', 'Open check-in page')}</button>}
         </div>
       </div>
 
@@ -1210,14 +1327,29 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
                         {filteredParticipants.map(p => (
                           <tr key={p.id}>
                             <td><span className="om-order-no">{p.order_no ? pad2(p.order_no) : '·'}</span></td>
-                            <td><strong>{p.name}</strong>{p.english && <small>{p.english}</small>}<small>{[p.batch, p.grade].filter(Boolean).join(' · ') || '—'}</small>{p.school && <small title={p.school}>{p.school}</small>}</td>
+                            <td>
+                              <strong>{p.name}</strong>{p.english && <small>{p.english}</small>}
+                              <small>{[p.batch, p.grade].filter(Boolean).join(' · ') || '—'}</small>
+                              {p.school && <small title={p.school}>{p.school}</small>}
+                              {!p.phone && <small className="om-warn-text">{L(isEn, '未登记联系电话（无法自助签到）', 'No phone (self check-in blocked)')}</small>}
+                            </td>
                             <td className="om-cell-topic">{p.topic || <span className="om-muted">—</span>}</td>
                             <td className="om-cell-bg"><span title={p.background}>{p.background || '—'}</span></td>
                             <td>
-                              {p.checked_in
-                                ? <span className="om-pill green"><i />{L(isEn, '已签到', 'Checked in')}</span>
-                                : <span className="om-pill gray"><i />{L(isEn, '未签到', 'Not yet')}</span>}
-                              {p.checked_at && <small className="om-cell-time">{fmtDateTime(p.checked_at, isEn)}</small>}
+                              <div className="om-checkin-cell">
+                                {p.checked_in
+                                  ? <span className="om-pill green"><i />{L(isEn, '已签到', 'Checked in')}</span>
+                                  : <span className="om-pill gray"><i />{L(isEn, '未签到', 'Not yet')}</span>}
+                                {p.checked_at && <small className="om-cell-time">{fmtDateTime(p.checked_at, isEn)}</small>}
+                                {p.checked_in && p.checkin_channel === 'staff' && (
+                                  <small className="om-cell-time">{L(isEn, `现场代签${p.checkin_operator ? ` · ${p.checkin_operator}` : ''}`, `Manual check-in${p.checkin_operator ? ` · ${p.checkin_operator}` : ''}`)}{p.checkin_note ? ` · ${p.checkin_note}` : ''}</small>
+                                )}
+                                <div className="om-checkin-actions">
+                                  {p.checked_in
+                                    ? <button type="button" className="om-link-btn danger" onClick={() => setConfirm({ kind: 'undoCheckin', id: p.id, name: p.name })}>{L(isEn, '撤销签到', 'Undo check-in')}</button>
+                                    : <button type="button" className="om-link-btn" onClick={() => setModal({ type: 'manualCheckin', data: p })}>{L(isEn, '现场代签', 'Manual check-in')}</button>}
+                                </div>
+                              </div>
                             </td>
                             <td>
                               <div className="row-actions om-row-actions">
@@ -1487,7 +1619,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
         >
           <div className="om-import-help">
             <p><strong>{L(isEn, '每行一位学生，列顺序为：', 'One student per line, columns in this order:')}</strong></p>
-            <code>{L(isEn, '姓名 | 英文名 | 学校 | 组别 | 演讲主题 | 背景资料 | 出场序号 | 活动环节（可选）', 'Name | English | School | Grade | Topic | Background | Order no. | Batch (optional)')}</code>
+            <code>{L(isEn, '姓名 | 英文名 | 学校 | 组别 | 演讲主题 | 背景资料 | 出场序号 | 活动环节（可选） | 联系电话（选填）', 'Name | English | School | Grade | Topic | Background | Order no. | Batch (optional) | Phone (optional)')}</code>
             <p className="om-muted">{L(isEn, '支持从 Excel / 飞书表格直接复制粘贴（Tab 分隔），也支持 | 或逗号分隔；表头行会自动忽略；除姓名外均可留空，序号留空时自动顺延。', 'Paste directly from Excel / Feishu Sheets (tab-separated), or use | or commas. Header rows are skipped. Only name is required.')}</p>
           </div>
           <textarea className="om-import-textarea" rows={9} value={importText} onChange={e => setImportText(e.target.value)} placeholder={L(isEn, '林知夏\tLin Zhixia\t华东师范大学\t大二\t把失败讲成一个好故事\t校辩论队主力……\t1', 'Lin Zhixia\tLin Zhixia\tECNU\tSophomore\tTurning failure into a story\tDebate team lead…\t1')} />
@@ -1505,26 +1637,64 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
         <JudgeModal initial={modal.data} members={data?.members || []} isEn={isEn} busy={busy} onClose={() => setModal(null)} onSave={saveJudge} />
       )}
 
-      {/* ── 确认删除 ── */}
-      {confirm && (
+      {/* ── 弹窗：现场代签 ── */}
+      {modal?.type === 'manualCheckin' && (
+        <ManualCheckinModal participant={modal.data} isEn={isEn} busy={busy} onClose={() => setModal(null)} onSave={manualCheckin} />
+      )}
+
+      {/* ── 弹窗：签到二维码 ── */}
+      {qrOpen && event && (
+        <OpenMicQrModal event={event} isEn={isEn} onClose={() => setQrOpen(false)} notify={notify} />
+      )}
+
+      {/* ── 发布（开放）确认 ── */}
+      {publishConfirm && (
         <OmModal
-          title={confirm.kind === 'deleteEvent' ? L(isEn, '删除活动', 'Delete event') : confirm.kind === 'deleteParticipant' ? L(isEn, '删除学生', 'Delete student') : L(isEn, '移除评委', 'Remove judge')}
-          onClose={() => setConfirm(null)}
+          title={L(isEn, '确认开放本场活动？', 'Open this event now?')}
+          onClose={() => setPublishConfirm(null)}
           footer={<>
-            <button className="button button-secondary" onClick={() => setConfirm(null)}>{L(isEn, '取消', 'Cancel')}</button>
-            <button className="button om-btn-danger" disabled={busy} onClick={confirm.kind === 'deleteEvent' ? deleteEvent : confirm.kind === 'deleteParticipant' ? deleteParticipant : deleteJudge}>
-              <Trash2 size={15} />{L(isEn, '确认删除', 'Confirm delete')}
+            <button type="button" className="button button-secondary" onClick={() => setPublishConfirm(null)}>{L(isEn, '取消', 'Cancel')}</button>
+            <button type="button" className="button button-primary" disabled={busy} onClick={() => saveEvent(publishConfirm, { skipConfirm: true })}>
+              {busy ? L(isEn, '保存中…', 'Saving…') : L(isEn, '确认开放', 'Confirm & open')}
             </button>
           </>}
         >
           <div className="om-confirm-body">
             <span className="om-state-icon warn"><CircleAlert size={24} /></span>
             <div>
+              <p>{L(isEn, '将活动状态改为「进行中」后，以下变化会立即生效：', 'Switching the event to Live takes effect immediately:')}</p>
+              <ul className="om-confirm-list">
+                <li>{L(isEn, '签到页公开显示学生名单，参与者可凭姓名 + 联系电话后四位自助签到；', 'The check-in page shows the roster publicly; participants can self check-in with name + phone last 4 digits;')}</li>
+                <li>{L(isEn, '评委可开始为名单中的学生打分；', 'Judges can start scoring students on the roster;')}</li>
+                <li>{L(isEn, '请确认名单、活动环节、联系电话与评委名单已核对无误。', 'Make sure the roster, sessions, phone numbers and judge list are ready.')}</li>
+              </ul>
+            </div>
+          </div>
+        </OmModal>
+      )}
+
+      {/* ── 确认删除 / 撤销 ── */}
+      {confirm && (
+        <OmModal
+          title={confirm.kind === 'deleteEvent' ? L(isEn, '删除活动', 'Delete event') : confirm.kind === 'deleteParticipant' ? L(isEn, '删除学生', 'Delete student') : confirm.kind === 'undoCheckin' ? L(isEn, '撤销签到', 'Undo check-in') : L(isEn, '移除评委', 'Remove judge')}
+          onClose={() => setConfirm(null)}
+          footer={<>
+            <button type="button" className="button button-secondary" onClick={() => setConfirm(null)}>{L(isEn, '取消', 'Cancel')}</button>
+            <button type="button" className="button om-btn-danger" disabled={busy} onClick={confirm.kind === 'deleteEvent' ? deleteEvent : confirm.kind === 'deleteParticipant' ? deleteParticipant : confirm.kind === 'undoCheckin' ? undoCheckin : deleteJudge}>
+              <Trash2 size={15} aria-hidden="true" />{confirm.kind === 'undoCheckin' ? L(isEn, '确认撤销', 'Confirm undo') : L(isEn, '确认删除', 'Confirm delete')}
+            </button>
+          </>}
+        >
+          <div className="om-confirm-body">
+            <span className="om-state-icon warn" aria-hidden="true"><CircleAlert size={24} /></span>
+            <div>
               <p dangerouslySetInnerHTML={{ __html: confirm.kind === 'deleteEvent'
                 ? L(isEn, `将删除活动 <strong>${escapeHtml(confirm.name)}</strong> 及其全部学生名单、签到记录与评分，且不可恢复。`, `This deletes event <strong>${escapeHtml(confirm.name)}</strong> with all students, check-ins and scores. This cannot be undone.`)
                 : confirm.kind === 'deleteParticipant'
                   ? L(isEn, `将删除学生 <strong>${escapeHtml(confirm.name)}</strong> 及其签到记录与评分。`, `This deletes <strong>${escapeHtml(confirm.name)}</strong> with their check-in and scores.`)
-                  : L(isEn, `将把 <strong>${escapeHtml(confirm.name)}</strong> 移出评委名单，其历史评分保留。`, `This removes <strong>${escapeHtml(confirm.name)}</strong> from judges; past scores are kept.`) }} />
+                  : confirm.kind === 'undoCheckin'
+                    ? L(isEn, `将撤销 <strong>${escapeHtml(confirm.name)}</strong> 的签到记录（保留学生名单与评分）。`, `This undoes the check-in for <strong>${escapeHtml(confirm.name)}</strong> (roster and scores are kept).`)
+                    : L(isEn, `将把 <strong>${escapeHtml(confirm.name)}</strong> 移出评委名单，其历史评分保留。`, `This removes <strong>${escapeHtml(confirm.name)}</strong> from judges; past scores are kept.`) }} />
             </div>
           </div>
         </OmModal>
@@ -1583,7 +1753,7 @@ function ParticipantModal({ initial, isEn, busy, onClose, onSave }) {
   return (
     <OmModal
       title={form.id ? L(isEn, '编辑学生信息', 'Edit student') : L(isEn, '添加学生', 'Add student')}
-      subtitle={L(isEn, '学校、年级、主题与背景资料会在评委端展示', 'School, grade, topic and background are shown to judges')}
+      subtitle={L(isEn, '学校、组别、主题与背景资料会在评委端展示；联系电话仅用于签到后四位校验', 'School, group, topic and background are shown to judges; phone is only used for check-in verification')}
       size="lg" onClose={onClose}
       footer={<>
         <button className="button button-secondary" onClick={onClose}>{L(isEn, '取消', 'Cancel')}</button>
@@ -1597,9 +1767,30 @@ function ParticipantModal({ initial, isEn, busy, onClose, onSave }) {
         <label className="field"><span className="field-label">{L(isEn, '年级 / 身份', 'Grade')}</span><input value={form.grade} onChange={e => set({ grade: e.target.value })} /></label>
         <label className="field"><span className="field-label">{L(isEn, '活动环节 / 批次', 'Session / batch')}<small>{L(isEn, '如：第1批 · 9:50 签到', 'e.g. Batch 1 · 9:50 check-in')}</small></span><input value={form.batch || ''} onChange={e => set({ batch: e.target.value })} /></label>
         <label className="field"><span className="field-label">{L(isEn, '出场序号', 'Order no.')}</span><input type="number" min="1" value={form.order_no} onChange={e => set({ order_no: e.target.value })} placeholder={L(isEn, '留空自动排后', 'Auto at end')} /></label>
+        <label className="field"><span className="field-label">{L(isEn, '联系电话', 'Phone')}<small>{L(isEn, '仅管理员可见，用于签到后四位校验', 'Admin only; used for check-in verification')}</small></span><input type="tel" inputMode="numeric" value={form.phone || ''} onChange={e => set({ phone: e.target.value })} placeholder={L(isEn, '11 位手机号', '11-digit mobile')} /></label>
         <label className="field"><span className="field-label">{L(isEn, '演讲主题', 'Talk topic')}</span><input value={form.topic} onChange={e => set({ topic: e.target.value })} /></label>
         <label className="field field-full"><span className="field-label">{L(isEn, '背景资料', 'Background')}<small>{L(isEn, '经历、亮点、推荐理由等，仅评委与管理员可见', 'Experience, highlights, recommendation — judges & admins only')}</small></span><textarea rows={6} value={form.background} onChange={e => set({ background: e.target.value })} /></label>
       </div>
+    </OmModal>
+  );
+}
+
+function ManualCheckinModal({ participant, isEn, busy, onClose, onSave }) {
+  const [note, setNote] = useState('');
+  return (
+    <OmModal
+      title={L(isEn, '现场代签', 'Manual check-in')}
+      subtitle={participant.name}
+      onClose={onClose}
+      footer={<>
+        <button type="button" className="button button-secondary" onClick={onClose}>{L(isEn, '取消', 'Cancel')}</button>
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => onSave(participant, note)}>
+          <UserCheck size={15} aria-hidden="true" />{busy ? L(isEn, '提交中…', 'Saving…') : L(isEn, '确认代签', 'Confirm check-in')}
+        </button>
+      </>}
+    >
+      <p className="om-modal-note">{L(isEn, '确认为该学生完成现场签到。签到时间记为当前时间，操作人与备注会记录在签到记录中。', 'Confirm on-site check-in for this student. The time, operator and note will be recorded.')}</p>
+      <label className="field"><span className="field-label">{L(isEn, '备注（选填）', 'Note (optional)')}<small>{L(isEn, '如：未带手机，工作人员核验身份后代签', 'e.g. no phone; identity verified by staff')}</small></span><input value={note} maxLength={200} onChange={e => setNote(e.target.value)} placeholder={L(isEn, '如：现场核验身份后协助签到', 'e.g. ID verified on site')} /></label>
     </OmModal>
   );
 }
@@ -1693,7 +1884,7 @@ export function OpenMicJudgeShell({ session, onLogout, language, setLanguage }) 
         </main>
         <footer className="app-footer"><span>TEDxZizhuPark Team Hub · Open Mic</span><span>Ideas change everything.</span></footer>
       </div>
-      {toast && <div className="toast"><span><Check size={16} /></span>{toast}<button onClick={() => setToast('')}><X size={15} /></button></div>}
+      {toast && <div className="toast" role="status" aria-live="polite"><span aria-hidden="true"><Check size={16} /></span>{toast}<button type="button" onClick={() => setToast('')} aria-label={L(isEn, '关闭提示', 'Dismiss')}><X size={15} /></button></div>}
     </div>
   );
 }

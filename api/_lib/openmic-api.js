@@ -65,6 +65,25 @@ const publicEvent = event => ({
 
 const checkinRowId = participantId => `ci_${participantId}`.slice(0, 36);
 
+// 联系电话后四位校验失败限流：同一 IP + 学生 10 分钟内最多失败 8 次，避免被枚举。
+const CHECKIN_FAIL_WINDOW = 10 * 60 * 1000;
+const CHECKIN_FAIL_LIMIT = 8;
+const checkinFails = new Map();
+const checkinFailCount = key => {
+  const now = Date.now();
+  const list = (checkinFails.get(key) || []).filter(ts => now - ts < CHECKIN_FAIL_WINDOW);
+  if (list.length) checkinFails.set(key, list); else checkinFails.delete(key);
+  if (checkinFails.size > 5000) checkinFails.clear();
+  return list.length;
+};
+const noteCheckinFail = key => {
+  const now = Date.now();
+  const list = (checkinFails.get(key) || []).filter(ts => now - ts < CHECKIN_FAIL_WINDOW);
+  list.push(now);
+  checkinFails.set(key, list);
+};
+const clearCheckinFail = key => checkinFails.delete(key);
+
 async function handleCheckin(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -92,7 +111,7 @@ async function handleCheckin(req, res) {
         .filter(p => p.event_id === event.id)
         .map(normalizeParticipant)
         .sort((a, b) => (a.order_no || 9999) - (b.order_no || 9999) || a.name.localeCompare(b.name, 'zh'))
-        .map(p => ({ id: p.id, name: p.name, order_no: p.order_no, checked_in: checkedAt.has(p.id) }));
+        .map(p => ({ id: p.id, name: p.name, checked_in: checkedAt.has(p.id) }));
 
       return res.status(200).json({ ok: true, event: publicEvent(event), participants });
     } catch (err) {
@@ -132,10 +151,30 @@ async function handleCheckin(req, res) {
       return res.status(200).json({
         ok: true, already: true,
         event: { id: event.id, title: event.title },
-        participant: { id: person.id, name: person.name, order_no: Number(person.order_no) || 0 },
+        participant: { id: person.id, name: person.name },
         checkedAt: existing.checked_at || '',
       });
     }
+
+    // 联系电话后四位校验：必须与报名信息中该学生的手机号一致才可继续签到。
+    const last4 = String(body.phoneLast4 ?? '').replace(/\D/g, '');
+    if (!/^\d{4}$/.test(last4)) {
+      return res.status(400).json({ ok: false, error: 'INVALID_PHONE_LAST4', message: '请输入联系电话后四位（4 位数字）' });
+    }
+    const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim();
+    const rateKey = `${ip}|${participantId}`;
+    if (checkinFailCount(rateKey) >= CHECKIN_FAIL_LIMIT) {
+      return res.status(429).json({ ok: false, error: 'TOO_MANY_ATTEMPTS', message: '后四位验证失败次数过多，请 10 分钟后再试或联系现场工作人员' });
+    }
+    const phoneDigits = String(person.phone || '').replace(/\D/g, '');
+    if (phoneDigits.length < 4) {
+      return res.status(409).json({ ok: false, error: 'PHONE_NOT_REGISTERED', message: '该同学尚未登记联系电话，请联系现场工作人员完成签到' });
+    }
+    if (phoneDigits.slice(-4) !== last4) {
+      noteCheckinFail(rateKey);
+      return res.status(400).json({ ok: false, error: 'PHONE_MISMATCH', message: '联系电话后四位不正确，请核对报名时填写的手机号' });
+    }
+    clearCheckinFail(rateKey);
 
     const checkedAt = nowISO();
     await upsert('openmic_checkins', rowId, {
@@ -144,12 +183,13 @@ async function handleCheckin(req, res) {
       checked_at: checkedAt,
       channel: 'self',
       operator: '',
+      note: '',
     }, { permissions: LOCKED });
 
     return res.status(200).json({
       ok: true, already: false,
       event: { id: event.id, title: event.title },
-      participant: { id: person.id, name: person.name, order_no: Number(person.order_no) || 0 },
+      participant: { id: person.id, name: person.name },
       checkedAt,
     });
   } catch (err) {
@@ -323,7 +363,7 @@ const parseImportLines = text => {
     else cells = line.split(/[,，]/);
     cells = cells.map(c => String(c || '').trim());
     if (index === 0 && /^(姓名|学生姓名|name)$/i.test(cells[0] || '')) return; // 表头
-    const [name, english, school, grade, topic, background, orderRaw, batchRaw] = cells;
+    const [name, english, school, grade, topic, background, orderRaw, batchRaw, phoneRaw] = cells;
     if (!name) { errors.push(`第 ${index + 1} 行缺少姓名`); return; }
     const order = toInt(orderRaw, 0);
     rows.push({
@@ -332,6 +372,7 @@ const parseImportLines = text => {
       school: (school || '').slice(0, 600),
       grade: (grade || '').slice(0, 100),
       batch: (batchRaw || '').slice(0, 100),
+      phone: (phoneRaw || '').replace(/\D/g, '').slice(0, 30),
       topic: (topic || '').slice(0, 300),
       background: (background || '').slice(0, 5000),
       order_no: order >= 1 && order <= 9999 ? order : 0,
@@ -362,12 +403,22 @@ async function handleAdmin(req, res) {
       const event = pickEvent(events, String(req.query?.event || '').trim());
       const eventId = event?.id || '';
       const checkMap = new Map();
-      checkinRows.filter(c => c.event_id === eventId).forEach(c => checkMap.set(c.participant_id, c.checked_at || ''));
+      checkinRows.filter(c => c.event_id === eventId).forEach(c => checkMap.set(c.participant_id, c));
       const participants = peopleRows
         .filter(p => p.event_id === eventId)
         .map(normalizeParticipant)
         .sort((a, b) => (a.order_no || 9999) - (b.order_no || 9999) || a.name.localeCompare(b.name, 'zh'))
-        .map(p => ({ ...p, checked_in: checkMap.has(p.id), checked_at: checkMap.get(p.id) || '' }));
+        .map(p => {
+          const c = checkMap.get(p.id);
+          return {
+            ...p,
+            checked_in: Boolean(c),
+            checked_at: c?.checked_at || '',
+            checkin_channel: c?.channel || '',
+            checkin_operator: c?.operator || '',
+            checkin_note: c?.note || '',
+          };
+        });
       const judges = judgeRows
         .map(j => ({ ...formatJudge(j), created_at: j.created_at || '' }))
         .sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name, 'zh'));
@@ -444,6 +495,7 @@ async function handleAdmin(req, res) {
         school: String(input.school ?? '').trim().slice(0, 600),
         grade: String(input.grade ?? '').trim().slice(0, 100),
         batch: String(input.batch ?? '').trim().slice(0, 100),
+        phone: String(input.phone ?? '').replace(/\D/g, '').slice(0, 30),
         topic: String(input.topic ?? '').trim().slice(0, 300),
         background: String(input.background ?? '').trim().slice(0, 5000),
         order_no: order >= 1 && order <= 9999 ? order : undefined,
@@ -529,6 +581,34 @@ async function handleAdmin(req, res) {
       const id = String(body.id || '').trim();
       if (!id) return res.status(400).json({ ok: false, error: 'MISSING_ID', message: '缺少评委 ID' });
       await remove('openmic_judges', id);
+      return res.status(200).json({ ok: true });
+    }
+
+    if (action === 'manualCheckin') {
+      const participantId = String(body.participantId || '').trim();
+      if (!participantId) return res.status(400).json({ ok: false, error: 'MISSING_PARTICIPANT', message: '缺少学生信息' });
+      const person = await findOne('openmic_participants', '$id', participantId).catch(() => null);
+      if (!person) return res.status(404).json({ ok: false, error: 'PARTICIPANT_NOT_FOUND', message: '该学生不在名单中' });
+      const rowId = checkinRowId(participantId);
+      const existing = await findOne('openmic_checkins', '$id', rowId).catch(() => null);
+      const note = String(body.note ?? '').trim().slice(0, 200);
+      const now = nowISO();
+      const data = {
+        event_id: person.event_id,
+        participant_id: participantId,
+        checked_at: existing?.checked_at || now,
+        channel: 'staff',
+        operator: actor,
+        note: note || existing?.note || '',
+      };
+      await upsert('openmic_checkins', rowId, data, { permissions: LOCKED });
+      return res.status(200).json({ ok: true, already: Boolean(existing), checkedAt: data.checked_at, channel: data.channel, operator: data.operator, note: data.note });
+    }
+
+    if (action === 'undoCheckin') {
+      const participantId = String(body.participantId || '').trim();
+      if (!participantId) return res.status(400).json({ ok: false, error: 'MISSING_PARTICIPANT', message: '缺少学生信息' });
+      await remove('openmic_checkins', checkinRowId(participantId));
       return res.status(200).json({ ok: true });
     }
 

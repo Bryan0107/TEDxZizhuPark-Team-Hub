@@ -13,6 +13,7 @@ import { buildIcs, downloadIcs, expandOccurrences, RECURRENCE_LABELS, RECURRENCE
 import { computeRulePoints } from './rules';
 import { notifyPerson } from './inbox';
 import MemberMultiPicker from './MemberMultiPicker';
+import { useDialogA11y } from './a11y';
 
 const L = (isEn, zh, en) => (isEn ? en : zh);
 const todayISO = () => new Date().toISOString().slice(0, 10);
@@ -25,14 +26,10 @@ const EMPTY_FORM = {
 const rid = prefix => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
 function Sheet({ title, subtitle, onClose, children, footer, size = 'md' }) {
-  useEffect(() => {
-    const fn = e => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const dialogRef = useDialogA11y(onClose);
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-    <div className={`modal modal-${size}`}>
-      <div className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" onClick={onClose}><X size={20} /></button></div>
+    <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title} ref={dialogRef} tabIndex={-1}>
+      <div className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="icon-button" onClick={onClose} aria-label="关闭 / Close"><X size={20} /></button></div>
       <div className="modal-body">{children}</div>
       {footer && <div className="modal-footer">{footer}</div>}
     </div>

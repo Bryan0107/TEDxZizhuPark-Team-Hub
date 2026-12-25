@@ -244,6 +244,7 @@ export const normalizeParticipant = row => ({
   school: row.school || '',
   grade: row.grade || '',
   batch: row.batch || '',
+  phone: row.phone || '',
   topic: row.topic || '',
   background: row.background || '',
   order_no: Number.isFinite(Number(row.order_no)) && Number(row.order_no) > 0 ? Number(row.order_no) : 0,

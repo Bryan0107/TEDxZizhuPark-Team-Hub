@@ -8,7 +8,7 @@ import {
   MessageSquareText, History, ShieldCheck, LogOut, HelpCircle, Check,
   UserPlus, Users, BriefcaseBusiness, Activity, Award, Star, SlidersHorizontal,
   ChevronLeft, Eye, Pencil, RotateCcw, Info, ExternalLink, Copy, CheckCircle2,
-  FileSpreadsheet, Upload, Trash2, LockKeyhole, Database, Palette, Globe2, RefreshCw, Mic, QrCode
+  FileSpreadsheet, Upload, Trash2, LockKeyhole, Database, Palette, Globe2, RefreshCw, Mic, QrCode, WifiOff
 } from 'lucide-react';
 // recharts 体积大（400KB+），按需懒加载，主包不再包含，首屏更快。
 // 每个图表组件单独 lazy，用到哪个才加载哪个（共用一个 charts chunk）。
@@ -19,7 +19,8 @@ const Charts = {
   TeamWorkloadChart: lazy(() => import('./charts').then(m => ({ default: m.TeamWorkloadChart }))),
 };
 import { teams as initialTeams, members as initialMembers, initialTasks, initialReports, pointTransactions, reserveVolunteers } from './data';
-import { fetchTable, syncTable, saveRow, fetchSettings, saveSettings, fetchAppSetting, saveAppSetting, removeRow, pingCloud, setAppwriteSession, APPWRITE_ENDPOINT, APPWRITE_PROJECT, DB } from './api';
+import { fetchTable, syncTable, saveRow, fetchSettings, saveSettings, fetchAppSetting, saveAppSetting, removeRow, pingCloud, setAppwriteSession, subscribeApiEvents, reportApiError, APPWRITE_ENDPOINT, APPWRITE_PROJECT, DB } from './api';
+import { useDialogA11y } from './a11y';
 import HallOfHonor, { HallAdmin } from './hall';
 import { OpenMicCheckinPage, OpenMicJudgePage, OpenMicAdminPage, OpenMicJudgeShell } from './openmic';
 import { EventsPage, CheckInPage } from './events';
@@ -78,7 +79,7 @@ const dictionaries = {
     openmicAdminTitle: '开放麦管理', openmicAdminSubtitle: '管理活动、学生名单、评委与评分标准',
     year2026: '2026 年度', searchPlaceholder: '搜索成员、任务或团队…', newTask: '新建任务',
     helpTitle: '需要帮助？', helpText: '查看 Team Hub 使用指南', switchRole: '切换演示角色', signOut: '退出登录',
-    roleAdmin: '超级管理员', roleLeader: '团队组长', roleMember: '普通成员',
+    roleAdmin: '管理员', roleLeader: '团队组长', roleMember: '普通成员',
     notifications: '通知', markAllRead: '全部已读', viewAllNotifications: '查看全部通知',
     member: '成员', task: '任务', team: '团队', noResults: '没有找到相关内容',
     footerTagline: '让每一次贡献都被看见', exportData: '导出数据', exportReports: '导出月报', exportList: '导出名单',
@@ -207,7 +208,7 @@ function EventCountdown({ isEn, date = new Date() }) {
   const unit = days > 0 ? (isEn ? 'days' : '天') : '';
   return <div className="event-countdown" title={isEn ? `${days} days to the 10th annual conference` : `距第 10 届年度大会还有 ${days} 天`}>
     <div className="event-countdown-copy">
-      <span className="event-countdown-kicker"><i className="cue" />{isEn ? 'TEDxZizhuPark 10th Annual Conference' : 'TEDxZizhuPark 10th 年度大会'}</span>
+      <span className="event-countdown-kicker"><i className="cue" />{isEn ? 'TEDxZizhuPark 10th Annual Conference' : 'TEDxZizhuPark 第 10 届年度大会'}</span>
       <small>{isEn ? 'April 25, 2027' : '2027 年 4 月 25 日'}</small>
     </div>
     <div className="event-countdown-figure"><strong>{figure}</strong>{unit ? <small>{unit}</small> : null}</div>
@@ -357,14 +358,10 @@ function EmptyState({ icon: Icon = Search, title, description }) {
 }
 
 function Modal({ title, subtitle, children, onClose, size = 'md', footer }) {
-  useEffect(() => {
-    const fn = e => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', fn);
-    return () => window.removeEventListener('keydown', fn);
-  }, [onClose]);
+  const dialogRef = useDialogA11y(onClose);
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-    <div className={`modal modal-${size}`}>
-      <div className="modal-header"><div><h2>{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button className="icon-button" onClick={onClose}><X size={20} /></button></div>
+    <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-labelledby="app-modal-title" ref={dialogRef} tabIndex={-1}>
+      <div className="modal-header"><div><h2 id="app-modal-title">{title}</h2>{subtitle && <p>{subtitle}</p>}</div><button type="button" className="icon-button" onClick={onClose} aria-label="关闭弹窗 / Close dialog"><X size={20} /></button></div>
       <div className="modal-body">{children}</div>
       {footer && <div className="modal-footer">{footer}</div>}
     </div>
@@ -377,7 +374,7 @@ function Field({ label, required, hint, children, full }) {
 
 function Toast({ message, onClose }) {
   useEffect(() => { const t = setTimeout(onClose, 3200); return () => clearTimeout(t); }, [onClose]);
-  return <div className="toast"><span><Check size={16} /></span>{message}<button onClick={onClose}><X size={15} /></button></div>;
+  return <div className="toast" role="status" aria-live="polite"><span aria-hidden="true"><Check size={16} /></span>{message}<button type="button" onClick={onClose} aria-label="关闭提示 / Dismiss"><X size={15} /></button></div>;
 }
 
 function ChartFallback() {
@@ -449,11 +446,18 @@ function useCloudState(storageKey, table, seed) {
         }
       } catch (err) {
         console.warn(`[Team Hub] ${table} 云端读取失败，保留本地缓存且不回写`, err);
+        reportApiError('部分云端数据暂时无法读取，当前展示的是本地缓存；请检查网络后点击重试。', { table, kind: 'read' });
         if (!cancelled) setReady(true);
       }
     })();
     return () => { cancelled = true; };
   }, [table, reloadKey]);
+  // 顶栏“重试”按钮触发全局重同步：重新拉取全部云端表。
+  useEffect(() => {
+    const resync = () => setReloadKey(k => k + 1);
+    window.addEventListener('teamhub:resync', resync);
+    return () => window.removeEventListener('teamhub:resync', resync);
+  }, []);
   useEffect(() => {
     if (!syncEnabled) return;
     // 只挑出与云端快照不同的行，单次编辑通常只有 1 行需要写。
@@ -684,7 +688,7 @@ function LoginPage({ onLogin, language, setLanguage }) {
       <span>{isEn ? 'and' : '和'}</span>
       <button type="button" className="login-legal-link" onClick={() => setLegalDoc('privacy')}>{isEn ? 'Privacy Policy' : '《隐私权保护协议》'}</button>
     </div>
-    {(error || feishuNotice) && <div className="login-error"><CircleAlert size={16} /><span>{error || feishuNotice}</span></div>}
+    {(error || feishuNotice) && <div className="login-error" role="alert" aria-live="assertive"><CircleAlert size={16} aria-hidden="true" /><span>{error || feishuNotice}</span></div>}
     <button className="login-submit" type="submit" disabled={busy}>{busy ? t('signInLoading') : t('signInSubmit')}<ArrowUpRight size={17} /></button>
     <div className="login-divider"><span>{isEn ? 'or' : '或'}</span></div>
     <a className="login-feishu" href="/api/feishu/oauth/start" onClick={event => { if (!agreed) { event.preventDefault(); setError(consentError); } }}>
@@ -798,6 +802,7 @@ function LoginPage({ onLogin, language, setLanguage }) {
 export default function App() {
   const [session, setSession] = useState(undefined);
   const [language, setLanguage] = usePersistentState('tedx-hub-v2-language', 'zh');
+  useEffect(() => { document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN'; }, [language]);
   useEffect(() => {
     let alive = true;
     // 优先使用飞书 OAuth 会话（服务端 HttpOnly Cookie），其次回退到 Appwrite 邮箱会话。
@@ -923,6 +928,36 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
   }, [reloadEvents, reloadSignups, reloadInbox, reloadAppeals]);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
+  const [apiError, setApiError] = useState(null);
+  const [syncing, setSyncing] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  useEffect(() => {
+    const off = subscribeApiEvents(evt => {
+      if (evt.type === 'error') setApiError({ message: evt.message, at: Date.now() });
+      else if (evt.type === 'sync') setSyncing(Boolean(evt.active));
+    });
+    const handleOnline = () => {
+      setOnline(true);
+      setApiError(null);
+      window.dispatchEvent(new Event('teamhub:resync'));
+      reloadEvents(); reloadSignups(); reloadInbox(); reloadAppeals();
+    };
+    const handleOffline = () => setOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      off();
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const retrySync = () => {
+    setApiError(null);
+    window.dispatchEvent(new Event('teamhub:resync'));
+    reloadEvents(); reloadSignups(); reloadInbox(); reloadAppeals();
+    setToast(isEn ? 'Re-syncing data…' : '正在重新同步云端数据…');
+  };
   const [search, setSearch] = useState('');
   const [searchFocus, setSearchFocus] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -1335,11 +1370,12 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
   }
 
   return <LanguageContext.Provider value={language}><div className="app-shell">
-    {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
-    <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-      <div className="brand" onClick={() => navigate('dashboard')}>
+    <a className="skip-link" href="#main-content">{isEn ? 'Skip to main content' : '跳到主要内容'}</a>
+    {sidebarOpen && <div className="sidebar-scrim" aria-hidden="true" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label={isEn ? 'Main navigation' : '主导航'}>
+      <button type="button" className="brand" aria-label={isEn ? 'Go to dashboard' : '返回工作台首页'} onClick={() => navigate('dashboard')}>
         <img className="brand-lockup" src="/assets/brand-lockup.svg" alt="TEDxZizhuPark Team Hub" />
-      </div>
+      </button>
       <label className="year-switch">
         <CalendarDays size={14} />
         <select value={activeYear} onChange={e => setActiveYear(Number(e.target.value))} aria-label={isEn ? 'Season' : '年度'}>
@@ -1347,34 +1383,35 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
         </select>
         <ChevronDown size={13} />
       </label>
-      <nav className="side-nav">
+      <nav className="side-nav" aria-label={isEn ? 'Primary' : '功能导航'}>
         {navGroups.map(group => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map(item => {
           const Icon = item.icon;
           const pendingReports = reports.filter(r => r.status === '审核中' || r.status === '待修改').length;
-          return <button key={item.id} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => item.external ? window.open(item.external, '_blank', 'noopener') : navigate(item.id)}><Icon size={16} strokeWidth={1.6} /><span>{item.label}</span>{item.badge && pendingReports > 0 && <em>{pendingReports}</em>}</button>;
+          return <button key={item.id} type="button" aria-current={activePage === item.id ? 'page' : undefined} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => item.external ? window.open(item.external, '_blank', 'noopener') : navigate(item.id)}><Icon size={16} strokeWidth={1.6} aria-hidden="true" /><span>{item.label}</span>{item.badge && pendingReports > 0 && <em aria-label={isEn ? `${pendingReports} pending` : `${pendingReports} 项待处理`}>{pendingReports}</em>}</button>;
         })}</div>)}
       </nav>
       <div className="sidebar-bottom">
-        <button className={`nav-item ${activePage === 'updates' ? 'active' : ''}`} onClick={() => navigate('updates')}><History size={16} strokeWidth={1.6} /><span>{t('updatesTitle')}</span></button>
-        <button className={`nav-item ${activePage === 'settings' ? 'active' : ''}`} onClick={() => navigate('settings')}><Settings size={16} strokeWidth={1.6} /><span>{t('settings')}</span></button>
-        <div className="side-help"><span><HelpCircle size={18} /></span><div><strong>{t('helpTitle')}</strong><p>{t('helpText')}</p></div><ChevronRight size={15} /></div>
+        <button type="button" aria-current={activePage === 'updates' ? 'page' : undefined} className={`nav-item ${activePage === 'updates' ? 'active' : ''}`} onClick={() => navigate('updates')}><History size={16} strokeWidth={1.6} aria-hidden="true" /><span>{t('updatesTitle')}</span></button>
+        <button type="button" aria-current={activePage === 'settings' ? 'page' : undefined} className={`nav-item ${activePage === 'settings' ? 'active' : ''}`} onClick={() => navigate('settings')}><Settings size={16} strokeWidth={1.6} aria-hidden="true" /><span>{t('settings')}</span></button>
+        <div className="side-help"><span aria-hidden="true"><HelpCircle size={18} /></span><div><strong>{t('helpTitle')}</strong><p>{t('helpText')}</p></div><ChevronRight size={15} aria-hidden="true" /></div>
         <div className="profile-wrap">
-          <button className="profile" onClick={() => setProfileOpen(!profileOpen)}><Avatar name={displayName} src={userAvatar} /><div><strong>{displayName}</strong><span>{roleLabel(role, isEn)}</span></div><MoreHorizontal size={18} /></button>
-          {profileOpen && <div className="profile-menu"><div className="profile-menu-title">{session.email}</div><div className="profile-menu-role">{roleLabel(role, isEn)}{session.prefs.team ? ` · ${session.prefs.team}` : ''}</div><hr /><button onClick={async () => { setProfileOpen(false); await onLogout(); }}><LogOut size={15} /><span>{t('signOut')}</span></button></div>}
+          <button type="button" className="profile" aria-haspopup="menu" aria-expanded={profileOpen} aria-label={isEn ? `Account menu: ${displayName}` : `账号菜单：${displayName}`} onClick={() => setProfileOpen(!profileOpen)}><Avatar name={displayName} src={userAvatar} /><div><strong>{displayName}</strong><span>{roleLabel(role, isEn)}</span></div><MoreHorizontal size={18} aria-hidden="true" /></button>
+          {profileOpen && <div className="profile-menu" role="menu"><div className="profile-menu-title">{session.email}</div><div className="profile-menu-role">{roleLabel(role, isEn)}{session.prefs.team ? ` · ${session.prefs.team}` : ''}</div><hr /><button type="button" role="menuitem" onClick={async () => { setProfileOpen(false); await onLogout(); }}><LogOut size={15} aria-hidden="true" /><span>{t('signOut')}</span></button></div>}
         </div>
       </div>
     </aside>
 
     <div className="main-shell">
+      {syncing && <div className="sync-bar" role="progressbar" aria-label={isEn ? 'Syncing data' : '正在同步数据'}><i /></div>}
       <header className="topbar">
-        <div className="topbar-left"><button className="mobile-menu icon-button" onClick={() => setSidebarOpen(true)}><Menu size={21} /></button><span className="breadcrumb-root">TEDx 紫竹</span><ChevronRight size={14} /><strong>{(pageMetaForRole[activePage] || pageMeta[activePage] || ['', ''])[0]}</strong></div>
+        <div className="topbar-left"><button type="button" className="mobile-menu icon-button" aria-label={isEn ? 'Open navigation' : '打开导航菜单'} onClick={() => setSidebarOpen(true)}><Menu size={21} /></button><span className="breadcrumb-root">TEDx 紫竹</span><ChevronRight size={14} aria-hidden="true" /><strong>{(pageMetaForRole[activePage] || pageMeta[activePage] || ['', ''])[0]}</strong></div>
         <div className="topbar-right">
           <div className="global-search"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} onFocus={() => setSearchFocus(true)} placeholder={t('searchPlaceholder')} /><kbd>⌘ K</kbd>{searchFocus && search && <div className="search-results">{searchResults.length ? searchResults.map((r, i) => <button key={i} onClick={() => { r.action(); setSearch(''); setSearchFocus(false); }}><span>{r.type}</span><div><strong>{r.title}</strong><small>{r.subtitle}</small></div><ChevronRight size={15} /></button>) : <div className="search-empty">{isEn ? `No results for “${search}”` : `没有找到“${search}”相关内容`}</div>}</div>}</div>
-          <div className="language-switcher"><button className="language-button" onClick={() => { setLanguageOpen(!languageOpen); setNotificationsOpen(false); }}><Globe2 size={16} /><span>{isEn ? 'English' : '中文'}</span><ChevronDown size={13} /></button>{languageOpen && <div className="language-menu">{[['zh', '中文', '简体中文'], ['en', 'English', 'English interface']].map(([key, label, hint]) => <button key={key} onClick={() => { setLanguage(key); setLanguageOpen(false); notify(key === 'en' ? 'Interface language updated' : '界面语言已切换'); }}><div><strong>{label}</strong><small>{hint}</small></div>{language === key && <Check size={15} />}</button>)}</div>}</div>
+          <div className="language-switcher"><button type="button" className="language-button" aria-haspopup="menu" aria-expanded={languageOpen} aria-label={isEn ? 'Switch language, current English' : '切换语言，当前中文'} onClick={() => { setLanguageOpen(!languageOpen); setNotificationsOpen(false); }}><Globe2 size={16} aria-hidden="true" /><span>{isEn ? 'English' : '中文'}</span><ChevronDown size={13} aria-hidden="true" /></button>{languageOpen && <div className="language-menu" role="menu">{[['zh', '中文', '简体中文'], ['en', 'English', 'English interface']].map(([key, label, hint]) => <button type="button" role="menuitemradio" aria-checked={language === key} key={key} onClick={() => { setLanguage(key); setLanguageOpen(false); notify(key === 'en' ? 'Interface language updated' : '界面语言已切换'); }}><div><strong>{label}</strong><small>{hint}</small></div>{language === key && <Check size={15} />}</button>)}</div>}</div>
           <div className="notification-wrap">
-            <button className="icon-button notification-button" onClick={() => { setNotificationsOpen(!notificationsOpen); setLanguageOpen(false); }}>
-              <Bell size={19} />
-              {unreadCount > 0 && <i className="notification-dot">{unreadCount > 9 ? '9+' : unreadCount}</i>}
+            <button type="button" className="icon-button notification-button" aria-label={unreadCount > 0 ? (isEn ? `Notifications, ${unreadCount} unread` : `通知，${unreadCount} 条未读`) : (isEn ? 'Notifications' : '通知')} aria-haspopup="true" aria-expanded={notificationsOpen} onClick={() => { setNotificationsOpen(!notificationsOpen); setLanguageOpen(false); }}>
+              <Bell size={19} aria-hidden="true" />
+              {unreadCount > 0 && <i className="notification-dot" aria-hidden="true">{unreadCount > 9 ? '9+' : unreadCount}</i>}
             </button>
             {notificationsOpen && <div className="notifications-panel">
               <div className="notifications-title">
@@ -1404,7 +1441,9 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
           <Button icon={Plus} onClick={() => setModal({ type: 'newTask' })}>{t('newTask')}</Button>
         </div>
       </header>
-      <main className="main-content" onClick={() => { if (searchFocus) setSearchFocus(false); }}>{content}</main>
+      {!online && <div className="app-banner offline" role="alert"><WifiOff size={16} aria-hidden="true" /><span>{isEn ? 'You are offline. Changes may not be saved until the connection returns.' : '网络已断开，修改可能无法保存；恢复联网后会自动重新同步。'}</span></div>}
+      {online && apiError && <div className="app-banner error" role="alert"><CircleAlert size={16} aria-hidden="true" /><span>{apiError.message}</span><button type="button" className="app-banner-action" onClick={retrySync}>{isEn ? 'Retry' : '重试'}</button><button type="button" className="app-banner-close" aria-label={isEn ? 'Dismiss' : '关闭提示'} onClick={() => setApiError(null)}><X size={15} /></button></div>}
+      <main className="main-content" id="main-content" tabIndex={-1} onClick={() => { if (searchFocus) setSearchFocus(false); }}>{content}</main>
       <footer className="app-footer"><span>TEDxZizhuPark Team Hub · {t('footerTagline')}</span><span>Ideas change everything.</span></footer>
     </div>
 
@@ -2069,7 +2108,7 @@ function PointsManagement({ transactions, setTransactions, members, setModal, ex
   }, []);
   // 积分审核：待审核 → 已入账 / 已取消，入账后通过飞书机器人通知。
   const reviewTransaction = (tx, approve) => {
-    if (!isAdmin) { notify(isEn ? 'Only a super admin can approve or reject points' : '只有超级管理员可以审核或驳回积分'); return; }
+    if (!isAdmin) { notify(isEn ? 'Only an admin can approve or reject points' : '只有管理员可以审核或驳回积分'); return; }
     setTransactions(prev => prev.map(item => item.id === tx.id ? { ...item, status: approve ? '已入账' : '取消' } : item));
     if (approve) {
       notify(isEn ? `Credited ${tx.points} pts to ${tx.member}` : `已审核入账：${tx.member} ${Number(tx.points) > 0 ? '+' : ''}${tx.points} 分`);
@@ -2088,7 +2127,7 @@ function PointsManagement({ transactions, setTransactions, members, setModal, ex
     }
   };
   const tabs = [['积分流水', t('pointTransactions')], ['积分规则', t('pointsRules')], ['排行榜', t('leaderboard')]];
-  return <div className="page"><PageTitle title={t('pointsManagementTitle')} subtitle={t('pointsManagementSubtitle')} actions={<>{isAdmin && <Button variant="secondary" icon={SlidersHorizontal} onClick={() => navigate('settings')}>{t('ruleSettings')}</Button>}{isAdmin ? <Button icon={Plus} onClick={() => setModal({ type: 'pointsAdjust' })}>{t('adjustPoints')}</Button> : <span className="admin-note">{isEn ? 'View only — only a super admin can adjust points' : '只读视图 · 积分调整与审核仅超级管理员可操作'}</span>}</>} />
+  return <div className="page"><PageTitle title={t('pointsManagementTitle')} subtitle={t('pointsManagementSubtitle')} actions={<>{isAdmin && <Button variant="secondary" icon={SlidersHorizontal} onClick={() => navigate('settings')}>{t('ruleSettings')}</Button>}{isAdmin ? <Button icon={Plus} onClick={() => setModal({ type: 'pointsAdjust' })}>{t('adjustPoints')}</Button> : <span className="admin-note">{isEn ? 'View only — only an admin can adjust points' : '只读视图 · 积分调整与审核仅管理员可操作'}</span>}</>} />
     {isAdmin && <AppealsQueue appeals={appeals} isEn={isEn} onResolve={onResolveAppeal} />}
     {pendingList.length > 0 && <div className="pending-queue">
       <div className="pending-queue-head">
@@ -2185,7 +2224,7 @@ const NOTIF_ITEMS = [
   ['adjusted', '管理员调整积分', 'Manual points adjustment', '手动调整积分时保留通知记录', 'Notify on manual point adjustments'],
 ];
 const ROLE_CARDS = [
-  ['admin', '超级管理员', 'Admin', '组织设置、成员与团队、月报审核、积分规则与全部数据', 'Full access to settings, reviews, rules and data', '#e62b1e'],
+  ['admin', '管理员', 'Admin', '组织设置、成员与团队、月报审核、积分规则与全部数据', 'Full access to settings, reviews, rules and data', '#e62b1e'],
   ['leader', '团队组长', 'Team Lead', '本组月报填报、成员参与登记、任务与本组统计', 'Own team reports, participation, tasks and stats', '#4d6fb3'],
   ['member', '普通成员', 'Member', '个人积分与明细、参与记录、组织公开成果', 'Own points, records and public team results', '#6a9b82'],
   ['reviewer', '管理人员（可选）', 'Reviewer (optional)', '查看与审核全部月报、查看统计报表，无系统配置权限', 'Review reports and analytics without config access', '#f2b84b'],
@@ -2382,7 +2421,7 @@ function SettingsPage({ notify, t, isEn, language, session, role, myTeam = '', o
                   <option value='{"minHours":8}'>{L('工时 ≥ 8h', 'Hours ≥ 8')}</option>
                 </select></td>
                 <td><button className={`toggle ${r.enabled ? 'on' : ''}`} onClick={() => isAdmin && updateRule(r.id, { enabled: !r.enabled })}><i /></button></td>
-                <td><button className="icon-button" disabled={!isAdmin} onClick={() => deleteRule(r.id)}><Trash2 size={15} /></button></td>
+                <td><button type="button" className="icon-button" disabled={!isAdmin} aria-label={isEn ? 'Delete rule' : '删除规则'} onClick={() => deleteRule(r.id)}><Trash2 size={15} aria-hidden="true" /></button></td>
               </tr>)}
             </tbody></table></div>
             {rulesLoading && <p className="muted small-note">{L('正在读取云端规则…', 'Loading rules from cloud…')}</p>}
@@ -2416,7 +2455,7 @@ function SettingsPage({ notify, t, isEn, language, session, role, myTeam = '', o
             <div className="table-wrap"><table className="data-table matrix-table"><thead><tr><th>{L('功能', 'Capability')}</th><th>{L('管理员', 'Admin')}</th><th>{L('组长', 'Lead')}</th><th>{L('成员', 'Member')}</th><th>{L('审核员', 'Reviewer')}</th></tr></thead><tbody>{PERMISSION_MATRIX.map(([zh, en, a, l, m, r]) => <tr key={zh}><td><strong>{L(zh, en)}</strong></td>{[a, l, m, r].map((v, i) => <td key={i}>{v ? <span className="matrix-yes"><Check size={15} /></span> : <span className="matrix-no">—</span>}</td>)}</tr>)}</tbody></table></div>
           </section>
           <section className="card settings-section"><div className="settings-title"><span><Users size={19} /></span><div><h2>{L('已开通账号', 'Provisioned Accounts')}</h2><p>{L('来自 Appwrite Auth 的账号档案', 'Accounts from the Appwrite directory')}</p></div></div>
-            <div className="account-list">{accounts.length ? accounts.map(a => <div key={a.id}><Avatar name={a.name || a.email} size="sm" /><div><strong>{a.name || '—'}</strong><small>{a.email}</small></div><span className="role-tag">{a.role === 'admin' ? L('超级管理员', 'Admin') : a.role === 'leader' ? L('团队组长', 'Team Lead') : L('普通成员', 'Member')}</span><StatusBadge tone={a.status === 'active' ? 'green' : 'gray'} dot={false}>{a.status === 'active' ? L('正常', 'Active') : a.status || '—'}</StatusBadge></div>) : <p className="muted small-note">{L('暂无账号数据', 'No accounts found')}</p>}</div>
+            <div className="account-list">{accounts.length ? accounts.map(a => <div key={a.id}><Avatar name={a.name || a.email} size="sm" /><div><strong>{a.name || '—'}</strong><small>{a.email}</small></div><span className="role-tag">{a.role === 'admin' ? L('管理员', 'Admin') : a.role === 'leader' ? L('团队组长', 'Team Lead') : L('普通成员', 'Member')}</span><StatusBadge tone={a.status === 'active' ? 'green' : 'gray'} dot={false}>{a.status === 'active' ? L('正常', 'Active') : a.status || '—'}</StatusBadge></div>) : <p className="muted small-note">{L('暂无账号数据', 'No accounts found')}</p>}</div>
             <p className="greeting-hint"><Info size={15} /><span>{L('角色存放于 Appwrite Auth 的账号偏好中，由团队管理组统一维护；此处仅作查看，避免前端越权修改。', 'Roles live in Appwrite Auth preferences and are maintained by the Team Management Group; this page is read-only by design.')}</span></p>
           </section>
         </>}

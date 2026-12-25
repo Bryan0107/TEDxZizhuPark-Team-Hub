@@ -61,6 +61,7 @@ const SCHEMA = {
       ['school', 'string', { size: 600, required: false }],
       ['grade', 'string', { size: 100, required: false }],
       ['batch', 'string', { size: 100, required: false }],
+      ['phone', 'string', { size: 30, required: false }],
       ['topic', 'string', { size: 300, required: false }],
       ['background', 'string', { size: 5000, required: false }],
       ['order_no', 'integer', { required: false, min: 1, max: 9999 }],
@@ -75,6 +76,7 @@ const SCHEMA = {
       ['checked_at', 'string', { size: 40, required: true }],
       ['channel', 'string', { size: 20, required: false }],
       ['operator', 'string', { size: 100, required: false }],
+      ['note', 'string', { size: 200, required: false }],
     ],
   },
   openmic_judges: {
