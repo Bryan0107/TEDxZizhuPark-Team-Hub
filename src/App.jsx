@@ -8,7 +8,7 @@ import {
   MessageSquareText, History, ShieldCheck, LogOut, HelpCircle, Check,
   UserPlus, Users, BriefcaseBusiness, Activity, Award, Star, SlidersHorizontal,
   ChevronLeft, Eye, Pencil, RotateCcw, Info, ExternalLink, Copy, CheckCircle2,
-  FileSpreadsheet, Upload, Trash2, LockKeyhole, Database, Palette, Globe2, RefreshCw
+  FileSpreadsheet, Upload, Trash2, LockKeyhole, Database, Palette, Globe2, RefreshCw, Mic, QrCode
 } from 'lucide-react';
 // recharts 体积大（400KB+），按需懒加载，主包不再包含，首屏更快。
 // 每个图表组件单独 lazy，用到哪个才加载哪个（共用一个 charts chunk）。
@@ -21,6 +21,7 @@ const Charts = {
 import { teams as initialTeams, members as initialMembers, initialTasks, initialReports, pointTransactions, reserveVolunteers } from './data';
 import { fetchTable, syncTable, saveRow, fetchSettings, saveSettings, fetchAppSetting, saveAppSetting, removeRow, pingCloud, setAppwriteSession, APPWRITE_ENDPOINT, APPWRITE_PROJECT, DB } from './api';
 import HallOfHonor, { HallAdmin } from './hall';
+import { OpenMicCheckinPage, OpenMicJudgePage, OpenMicAdminPage, OpenMicJudgeShell } from './openmic';
 import { EventsPage, CheckInPage } from './events';
 import { CsvImportPanel, AuditPanel } from './admin';
 import Changelog from './Changelog';
@@ -72,6 +73,9 @@ const dictionaries = {
     updatesTitle: '更新说明', updatesSubtitle: '每次上线做了什么，以及下一批想做什么',
     settingsTitle: '系统设置', settingsSubtitle: '管理年度、规则与偏好',
     hallAdminTitle: '纪念馆管理', hallAdminSubtitle: '维护历届主题、资料来源与公开授权', hallGroup: '十周年', hallHome: '纪念馆首页', hallAdminNav: '纪念馆管理',
+    openmicGroup: '开放麦', openmicJudge: '评委台', openmicAdmin: '开放麦管理', openmicCheckin: '签到页',
+    openmicJudgeTitle: '开放麦评委台', openmicJudgeSubtitle: '查看入选学生名单、签到状态与背景资料，在线完成评分',
+    openmicAdminTitle: '开放麦管理', openmicAdminSubtitle: '管理活动、学生名单、评委与评分标准',
     year2026: '2026 年度', searchPlaceholder: '搜索成员、任务或团队…', newTask: '新建任务',
     helpTitle: '需要帮助？', helpText: '查看 Team Hub 使用指南', switchRole: '切换演示角色', signOut: '退出登录',
     roleAdmin: '超级管理员', roleLeader: '团队组长', roleMember: '普通成员',
@@ -139,6 +143,9 @@ const dictionaries = {
     updatesTitle: 'What’s new', updatesSubtitle: 'Every release, plus what we should build next',
     settingsTitle: 'Settings', settingsSubtitle: 'Manage year, rules, and preferences',
     hallAdminTitle: 'Hall of Honor Admin', hallAdminSubtitle: 'Maintain editions, sources and publication consent', hallGroup: 'Anniversary', hallHome: 'Hall of Honor', hallAdminNav: 'Hall Admin',
+    openmicGroup: 'Open Mic', openmicJudge: 'Judge Console', openmicAdmin: 'Open Mic Admin', openmicCheckin: 'Check-in page',
+    openmicJudgeTitle: 'Open Mic Judge Console', openmicJudgeSubtitle: 'Review selected students, check-in status and background, and score online',
+    openmicAdminTitle: 'Open Mic Admin', openmicAdminSubtitle: 'Manage events, students, judges and scoring rubric',
     year2026: 'Year 2026', searchPlaceholder: 'Search members, tasks, or teams…', newTask: 'New Task',
     helpTitle: 'Need help?', helpText: 'Read the Team Hub guide', switchRole: 'Switch demo role', signOut: 'Sign out',
     roleAdmin: 'Admin', roleLeader: 'Team Lead', roleMember: 'Member',
@@ -227,6 +234,8 @@ const PAGE_PATHS = {
   updates: '/updates',
   settings: '/settings',
   hallAdmin: '/hall-admin',
+  openmicJudge: '/openmic-judge',
+  openmicAdmin: '/openmic-admin',
 };
 
 const PATH_TO_PAGE = Object.fromEntries(Object.entries(PAGE_PATHS).map(([page, path]) => [path, page]));
@@ -238,7 +247,7 @@ function pageFromPath(pathname = window.location.pathname) {
 }
 
 const ROLE_PAGES = {
-  admin: ['dashboard', 'myPoints', 'reports', 'tasks', 'events', 'teams', 'members', 'pointsManagement', 'analytics', 'updates', 'settings', 'hallAdmin'],
+  admin: ['dashboard', 'myPoints', 'reports', 'tasks', 'events', 'teams', 'members', 'pointsManagement', 'analytics', 'updates', 'settings', 'hallAdmin', 'openmicJudge', 'openmicAdmin'],
   leader: ['dashboard', 'myPoints', 'reports', 'tasks', 'events', 'teams', 'members', 'pointsManagement', 'analytics', 'updates', 'settings'],
   member: ['dashboard', 'myPoints', 'events', 'teams', 'updates', 'settings'],
 };
@@ -256,6 +265,8 @@ const getPageMeta = t => ({
   updates: [t('updatesTitle'), t('updatesSubtitle')],
   settings: [t('settingsTitle'), t('settingsSubtitle')],
   hallAdmin: [t('hallAdminTitle'), t('hallAdminSubtitle')],
+  openmicJudge: [t('openmicJudgeTitle'), t('openmicJudgeSubtitle')],
+  openmicAdmin: [t('openmicAdminTitle'), t('openmicAdminSubtitle')],
 });
 
 const getNavGroups = t => [
@@ -825,6 +836,10 @@ export default function App() {
   if (window.location.pathname.startsWith('/hall-of-honor')) {
     return <HallOfHonor onExit={() => { window.history.pushState({}, '', '/'); window.location.reload(); }} />;
   }
+  // 开放麦参与者自助签到端：公开路由，无需登录，多端适配。
+  if (window.location.pathname.startsWith('/openmic/checkin')) {
+    return <OpenMicCheckinPage />;
+  }
   if (session === undefined) {
     // 加载屏跟随「接下来会看到什么」：有登录 Cookie 的人看到浅色工作台底，
     // 未登录的人看到与登录页一致的深色底，避免刷新时闪一下就换色。
@@ -834,6 +849,10 @@ export default function App() {
       : <div className="boot-screen boot-screen-dark"><img src="/assets/logo-white.png" alt="TEDxZizhuPark" /><span>Loading Team Hub…</span></div>;
   }
   if (!session) return <LoginPage onLogin={setSession} language={language} setLanguage={setLanguage} />;
+  // 开放麦外部评委（不在成员库，按评委名单匹配飞书账号）：独立评委台外壳。
+  if (session.prefs?.role === 'judge') {
+    return <OpenMicJudgeShell session={session} onLogout={handleLogout} language={language} setLanguage={setLanguage} />;
+  }
   // 扫码签到落地页：需登录，登录后直接回到该页
   const checkinMatch = /^\/checkin\/([^/?#]+)/.exec(window.location.pathname);
   if (checkinMatch) {
@@ -868,6 +887,19 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
   const [appeals, setAppeals, , reloadAppeals] = useCloudState('tedx-hub-v2-appeals', 'point_appeals', []);
   const [events, setEvents, , reloadEvents] = useCloudState('tedx-hub-v2-events', 'events', []);
   const [signups, setSignups, , reloadSignups] = useCloudState('tedx-hub-v2-event-signups', 'event_signups', []);
+  // 开放麦权限：服务端按飞书邮箱 / 关联成员 / open_id 匹配评委名单，前端只负责入口显隐。
+  const [openmicAccess, setOpenmicAccess] = useState({ loaded: false, canJudge: false, canAdmin: false });
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/openmic/me', { credentials: 'same-origin' })
+      .then(r => r.json())
+      .then(res => {
+        if (!alive) return;
+        setOpenmicAccess({ loaded: true, canJudge: Boolean(res?.canJudge), canAdmin: Boolean(res?.canAdmin) });
+      })
+      .catch(() => { if (alive) setOpenmicAccess({ loaded: true, canJudge: false, canAdmin: false }); });
+    return () => { alive = false; };
+  }, []);
 
   // 回到页面时刷新活动与报名，避免看到已删除的旧数据（15 秒内不重复拉取）。
   useEffect(() => {
@@ -1123,7 +1155,15 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
     });
     return status;
   };
-  const allowedPages = ROLE_PAGES[role] || ROLE_PAGES.member;
+  const canOpenMicAdmin = role === 'admin' || openmicAccess.canAdmin;
+  const canOpenMicJudge = role === 'admin' || openmicAccess.canJudge;
+  const allowedPages = useMemo(() => {
+    const base = ROLE_PAGES[role] || ROLE_PAGES.member;
+    const next = new Set(base);
+    if (canOpenMicJudge) next.add('openmicJudge');
+    if (canOpenMicAdmin) next.add('openmicAdmin');
+    return [...next];
+  }, [role, canOpenMicJudge, canOpenMicAdmin]);
   const navGroups = getNavGroups(t).map(group => ({ ...group, items: group.items.filter(item => allowedPages.includes(item.id)) })).filter(group => group.items.length);
   if (role === 'admin' || role === 'leader') {
     navGroups.push({ label: t('hallGroup'), items: [
@@ -1131,11 +1171,20 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
       ...(role === 'admin' ? [{ id: 'hallAdmin', label: t('hallAdminNav'), icon: ShieldCheck }] : []),
     ] });
   }
+  if (canOpenMicJudge || canOpenMicAdmin) {
+    const omItems = [];
+    if (canOpenMicJudge) omItems.push({ id: 'openmicJudge', label: t('openmicJudge'), icon: Mic });
+    if (canOpenMicAdmin) omItems.push({ id: 'openmicAdmin', label: t('openmicAdmin'), icon: SlidersHorizontal });
+    omItems.push({ id: 'openmicCheckin', label: t('openmicCheckin'), icon: QrCode, external: '/openmic/checkin' });
+    navGroups.push({ label: t('openmicGroup'), items: omItems });
+  }
   useEffect(() => {
+    // 权限接口尚未返回时，先不把开放麦页面重定向掉（评委可能把评委台设为上次停留页）。
+    if (!openmicAccess.loaded && (activePage === 'openmicJudge' || activePage === 'openmicAdmin')) return;
     if (allowedPages.includes(activePage)) return;
     window.history.replaceState({}, '', '/');
     setActivePage('dashboard');
-  }, [role, activePage]);
+  }, [role, activePage, allowedPages, openmicAccess.loaded]);
 
   // 单界面：左侧导航直接切换视图，不改 URL、不产生历史记录。
   // 浏览器返回键因此只用于关闭抽屉/弹窗（见下方 overlayOpen 处理）。
@@ -1273,6 +1322,10 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
     case 'pointsManagement': content = <PointsManagement transactions={transactions} setTransactions={setTransactions} members={activeMembersWithPoints} isAdmin={role === 'admin'} appeals={appeals} onResolveAppeal={resolveAppeal} {...shared} />; break;
     case 'analytics': content = <AnalyticsPage teams={teamView} monthlyTrend={monthlyTrend} transactions={transactions} tasks={tasks} members={activeMembers} {...shared} />; break;
     case 'hallAdmin': content = <HallAdmin notify={notify} lang={language} session={session} />; break;
+    case 'openmicJudge': content = canOpenMicJudge
+      ? <OpenMicJudgePage isEn={isEn} notify={notify} session={session} />
+      : <div className="card om-loading"><span>{isEn ? 'Checking Open Mic access…' : '正在校验开放麦权限…'}</span></div>; break;
+    case 'openmicAdmin': content = <OpenMicAdminPage isEn={isEn} notify={notify} session={session} />; break;
     case 'settings': content = <SettingsPage {...shared} notifications={notifications} myTeam={myMember?.team || ''} session={session} role={role} orgSettings={orgSettings} onOrgSettings={setOrgSettings} onSessionUpdate={onSessionUpdate} language={language} teams={teamView} members={members} tasks={tasks} reports={reports} transactions={transactions} reserves={reserves} />; break;
     case 'dashboard': content = role === 'admin'
       ? <Dashboard teams={teamView} reports={reports} tasks={tasks} members={activeMembersWithPoints} transactions={transactions} monthlyTrend={monthlyTrend} greeting={greetingText} greetingLine={greetingLine} {...shared} />

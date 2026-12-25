@@ -14,6 +14,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { signToken } from '../api/_lib/session.js';
+
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.DEV_API_PORT || 3001);
 
@@ -29,6 +31,10 @@ const ROUTES = {
   '/api/feishu/oauth/callback': 'api/feishu/oauth/callback.js',
   '/api/hall/story': 'api/hall/story.js',
   '/api/hall/media': 'api/hall/media.js',
+  '/api/openmic/me': 'api/openmic/me.js',
+  '/api/openmic/checkin': 'api/openmic/checkin.js',
+  '/api/openmic/judge': 'api/openmic/judge.js',
+  '/api/openmic/admin': 'api/openmic/admin.js',
   '/api/cron/feishu-sync': 'api/cron/feishu-sync.js',
 };
 
@@ -43,6 +49,21 @@ const readBody = req => new Promise(resolve => {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
+
+  // 本地联调登录：签发一枚测试会话 Cookie（仅 scripts/ 下的本地宿主提供，不进入 Vercel 接口）。
+  if (url.pathname === '/api/dev/login') {
+    const role = url.searchParams.get('role') || 'admin';
+    const name = url.searchParams.get('name') || ({ admin: '测试管理员', judge: '测试评委', member: '测试成员' }[role] || '测试用户');
+    const email = url.searchParams.get('email') || `${role}@dev.local`;
+    const openId = url.searchParams.get('openId') || '';
+    const sub = url.searchParams.get('sub') || `dev_${role}`;
+    const next = url.searchParams.get('next') || '/';
+    const token = signToken({ sub, name, email, role, openId, provider: 'feishu' });
+    res.setHeader('Set-Cookie', `th_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=43200`);
+    res.writeHead(302, { Location: next.startsWith('/') ? next : '/' });
+    return res.end();
+  }
+
   const handlerPath = ROUTES[url.pathname];
   if (!handlerPath) {
     res.writeHead(404, { 'Content-Type': 'application/json' });

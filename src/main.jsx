@@ -5,6 +5,7 @@ import './styles.css';
 import './login.css';
 import './features.css';
 import './mobile.css';
+import './openmic.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

@@ -59,6 +59,41 @@ export default async function handler(req, res) {
   }
 
   if (!member) {
+    // 开放麦评委：未纳入成员库的评委，只要在开放麦评委名单中且启用，也可用飞书账号登录进入评委台。
+    try {
+      const judges = await listAll('openmic_judges');
+      const judge = judges.find(j => j.active !== false && (
+        (openId && j.feishu_open_id && j.feishu_open_id === openId)
+        || (email && j.email && String(j.email).trim().toLowerCase() === email)
+      ));
+      if (judge) {
+        if (openId && judge.feishu_open_id !== openId) {
+          await upsert('openmic_judges', judge.id, {
+            name: judge.name, email: judge.email, feishu_open_id: openId,
+            member_id: judge.member_id || '', title: judge.title || '',
+            active: true, created_at: judge.created_at || new Date().toISOString(),
+          }, { permissions: [] }).catch(() => {});
+        }
+        let judgeToken;
+        try {
+          judgeToken = signToken({
+            sub: `judge_${judge.id}`,
+            name: judge.name || feishuUser.name || 'Judge',
+            email: judge.email || email,
+            role: 'judge',
+            openId,
+            provider: 'feishu',
+            matchedBy: 'openmic_judge',
+          });
+        } catch (err) {
+          return fail(res, 'session_failed', err.message);
+        }
+        setSessionCookie(res, judgeToken);
+        await logEvent({ event_type: 'oauth.login.success', status: 'success', received_at: new Date().toISOString(), result: `${judge.name} (openmic judge) via ${openId ? 'open_id' : 'email'}`, payload: JSON.stringify({ open_id: openId, role: 'judge' }).slice(0, 400) }).catch(() => null);
+        res.writeHead(302, { Location: '/?feishu=ok' });
+        return res.end();
+      }
+    } catch { /* 评委表不可用时按普通未匹配成员处理 */ }
     await logEvent({ event_type: 'oauth.login.rejected', status: 'rejected', received_at: new Date().toISOString(), error: 'NOT_MEMBER', result: `open_id=${openId.slice(0, 12)}… email=${email}`, payload: JSON.stringify({ name: feishuUser.name, open_id: openId }).slice(0, 400) }).catch(() => null);
     return fail(res, 'not_member', '你的飞书账号不在 Team Hub 成员库中，请联系团队管理组');
   }

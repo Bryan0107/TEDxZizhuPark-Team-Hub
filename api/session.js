@@ -47,6 +47,15 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, session: null, revoked: status === 'alumni' ? 'alumni' : 'inactive' });
     }
   }
+  // 开放麦外部评委：会员资格在开放麦评委名单中复核，停用或移除后立即失效。
+  if (!member && session.role === 'judge' && String(session.sub || '').startsWith('judge_')) {
+    const judge = await findOne('openmic_judges', '$id', session.sub.slice(6)).catch(() => null);
+    if (!judge || judge.active === false) {
+      clearSessionCookie(res);
+      clearAppwriteSessionCookie(res);
+      return res.status(200).json({ ok: true, session: null, revoked: 'judge' });
+    }
+  }
 
   // Appwrite 会话密钥：有效就复用，失效或缺失就现场开通。
   let appwriteSession = validSecret;

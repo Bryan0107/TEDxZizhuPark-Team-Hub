@@ -62,6 +62,13 @@ const COLUMNS = {
   reports: ['team', 'leader', 'month', 'submitted', 'status', 'summary', 'goal', 'next', 'details', 'active', 'praised_member', 'tasks', 'hours', 'points', 'year'],
   tasks: ['title', 'project', 'team', 'owner', 'collaborators', 'due', 'priority', 'type', 'status', 'importance', 'start', 'month', 'deliverable', 'link', 'note', 'progress', 'hours', 'year', 'points'],
   app_settings: ['key', 'value_zh', 'value_en'],
+  // ── 开放麦（仅服务端 API 访问，浏览器不直连） ──
+  openmic_events: ['title', 'year', 'event_date', 'start_time', 'venue', 'status', 'checkin_open', 'description', 'created_at', 'created_by'],
+  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'topic', 'background', 'order_no', 'created_at'],
+  openmic_checkins: ['event_id', 'participant_id', 'checked_at', 'channel', 'operator'],
+  openmic_judges: ['name', 'email', 'feishu_open_id', 'member_id', 'title', 'active', 'created_at'],
+  openmic_scores: ['event_id', 'participant_id', 'judge_id', 'judge_name', 'scores_json', 'total', 'note', 'status', 'rubric_version', 'created_at', 'updated_at'],
+  openmic_rubrics: ['version', 'title', 'rubric_json', 'updated_at', 'updated_by'],
 };
 
 const pick = (table, data) => {

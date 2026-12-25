@@ -241,3 +241,22 @@ APPWRITE_KEY=<your-key> node scripts/seed-hall.mjs
 | 更新说明 | 侧栏（系统设置上方） | `feature_votes` | 独立页，含版本列表、GitHub 入口、核心贡献者（仅 Bryan FU）、新功能投票 |
 
 **注意**：新增数据表必须同时加到 `src/api.js` 的 `TABLE_COLUMNS`，否则 `saveRow` 会因字段白名单为空而失败（且错误容易被 catch 吞掉）。
+
+## 17. 开放麦（Open Mic，2026-12-25 上线）
+
+面向每年数十位学生参与者的五分钟演讲展示与 2027 年讲者库筛选，三端共用一套服务端接口与数据。
+
+| 端 | 入口 | 权限 | 说明 |
+|---|---|---|---|
+| 参与者自助签到 | 公开路由 `/openmic/checkin[?event=<id>]` | 无需登录 | 多端适配；搜索/选择姓名 → 勾选「已到达现场」→ 提示到旁边领取《温馨提示》和《开放麦个人授权协议》；仅返回姓名、序号、是否已签到 |
+| 评委台 | 侧栏「开放麦 → 评委台」（`/openmic-judge`） | 管理员；或飞书登录且命中 `openmic_judges`（open_id / 邮箱 / 关联成员 id 且启用）；外部评委命中名单也可直接飞书登录进入独立评委台 | 查看学生信息、背景资料、实时签到状态（10 秒轮询）；按当前评分标准在线打分、保存草稿、提交/更新；只能看到自己的评分 |
+| 管理后台 | 侧栏「开放麦 → 开放麦管理」（`/openmic-admin`） | 仅管理员 | 活动设置、名单（逐个/批量粘贴导入/CSV 导出）、签到状态、评委名单、评分标准编辑/JSON 替换/恢复默认、评分汇总与 CSV 导出 |
+
+- 数据表（均为服务端 API Key 独占，表级权限为空，行权限为空，浏览器不直连）：`openmic_events`、`openmic_participants`、`openmic_checkins`、`openmic_judges`、`openmic_scores`、`openmic_rubrics`（`current` 行存 JSON）。
+- 接口：`/api/openmic/me`、`/api/openmic/checkin`（公开 GET/POST，签到幂等）、`/api/openmic/judge`（GET/POST）、`/api/openmic/admin`（GET/POST 多 action）。服务端统一校验分数范围、总分与权限，不信任前端传值。
+- 初始评分标准 v1（满分 100）：内容立意 0–25、表达呈现 0–25、结构逻辑 0–20、舞台感染力 0–15、时间管理 0–15；备注独立保存。管理员可在后台替换评分标准，保存后立即生效；已保存评分保留当时总分与 `rubric_version`。
+- 签到记录行 id 固定为 `ci_<participantId>`，同一学生重复提交只返回首次签到时间；评分记录行 id 为 `sc_<md5(judgeId|participantId)>`，同一评委对同一学生只保留一条。
+- 飞书 OAuth 回调：未匹配成员库时额外按 `openmic_judges` 启用名单匹配，匹配则签发 `role=judge` 会话（`sub=judge_<id>`）；`/api/session` 每次复核该评委仍在启用名单，停用/移除后会话立即失效。
+- 初始化/演示脚本：`node --env-file=.env.local scripts/setup-openmic.mjs`（建表 + 默认评分标准，已执行）；`--demo` 写入演示活动，`--clean-demo` 清理演示数据。
+- 本地联调登录助手：`scripts/dev-api-server.mjs` 提供 `/api/dev/login?role=admin|judge|member&email=...&next=/...`（仅本地脚本，不部署）。
+- 当前初始状态：保留 1 场「开放麦 · 2027 讲者选拔」草稿活动（无学生、无评委），管理员补全后把状态改为「进行中」即开放签到与评分。

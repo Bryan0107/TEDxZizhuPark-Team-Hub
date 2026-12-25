@@ -47,6 +47,13 @@ const TABLE_COLUMNS = {
   historical_sources: ['term_id', 'source_type', 'source_name', 'source_url', 'original_title', 'publication_date', 'extracted_content', 'verification_status', 'verified_by', 'created_at'],
   legacy_assets: ['term_id', 'member_id', 'team_id', 'asset_type', 'title', 'description', 'file_url', 'visibility', 'authorization_status', 'created_at'],
   member_stories: ['member_id', 'term_id', 'title', 'content', 'cover_image', 'submission_status', 'visibility', 'authorization_status', 'created_at'],
+  // 开放麦：前端统一走 /api/openmic/*，这里登记列名便于数据备份与结构对齐。
+  openmic_events: ['title', 'year', 'event_date', 'start_time', 'venue', 'status', 'checkin_open', 'description', 'created_at', 'created_by'],
+  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'topic', 'background', 'order_no', 'created_at'],
+  openmic_checkins: ['event_id', 'participant_id', 'checked_at', 'channel', 'operator'],
+  openmic_judges: ['name', 'email', 'feishu_open_id', 'member_id', 'title', 'active', 'created_at'],
+  openmic_scores: ['event_id', 'participant_id', 'judge_id', 'judge_name', 'scores_json', 'total', 'note', 'status', 'rubric_version', 'created_at', 'updated_at'],
+  openmic_rubrics: ['version', 'title', 'rubric_json', 'updated_at', 'updated_by'],
 };
 
 // 前端表单字段 → 数据库列的映射。
