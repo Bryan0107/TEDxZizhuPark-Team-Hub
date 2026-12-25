@@ -49,7 +49,7 @@ const TABLE_COLUMNS = {
   member_stories: ['member_id', 'term_id', 'title', 'content', 'cover_image', 'submission_status', 'visibility', 'authorization_status', 'created_at'],
   // 开放麦：前端统一走 /api/openmic/*，这里登记列名便于数据备份与结构对齐。
   openmic_events: ['title', 'year', 'event_date', 'start_time', 'venue', 'status', 'checkin_open', 'description', 'created_at', 'created_by'],
-  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'topic', 'background', 'order_no', 'created_at'],
+  openmic_participants: ['event_id', 'name', 'english', 'school', 'grade', 'batch', 'topic', 'background', 'order_no', 'created_at'],
   openmic_checkins: ['event_id', 'participant_id', 'checked_at', 'channel', 'operator'],
   openmic_judges: ['name', 'email', 'feishu_open_id', 'member_id', 'title', 'active', 'created_at'],
   openmic_scores: ['event_id', 'participant_id', 'judge_id', 'judge_name', 'scores_json', 'total', 'note', 'status', 'rubric_version', 'created_at', 'updated_at'],

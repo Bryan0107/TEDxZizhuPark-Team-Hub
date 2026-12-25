@@ -609,7 +609,7 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
                       <span className="om-order-no">{p.order_no ? pad2(p.order_no) : '·'}</span>
                       <span className="om-roster-main">
                         <span className="om-roster-name">{p.name}{p.english && <small>{p.english}</small>}</span>
-                        <span className="om-roster-sub">{[p.school, p.grade].filter(Boolean).join(' · ') || L(isEn, '未填写学校', 'School not set')}</span>
+                        <span className="om-roster-sub">{[p.batch, p.grade].filter(Boolean).join(' · ') || p.school || L(isEn, '未填写学校', 'School not set')}</span>
                         {p.topic && <span className="om-roster-topic">{p.topic}</span>}
                       </span>
                       <span className="om-roster-side">
@@ -643,7 +643,7 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
                         <span className="om-student-no">{selected.order_no ? pad2(selected.order_no) : '·'}</span>
                         <div>
                           <h2>{selected.name}{selected.english && <small>{selected.english}</small>}</h2>
-                          <p>{[selected.school, selected.grade].filter(Boolean).join(' · ') || L(isEn, '学校信息待补充', 'School not set')}</p>
+                          <p>{[selected.batch, selected.grade, selected.school && selected.school.length <= 36 ? selected.school : ''].filter(Boolean).join(' · ') || L(isEn, '学校信息待补充', 'School not set')}</p>
                         </div>
                       </div>
                       <span className={`om-pill large ${selected.checked_in ? 'green' : 'gray'}`}>
@@ -782,7 +782,7 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
  * ============================================================ */
 
 const EMPTY_EVENT = { id: '', title: '', year: new Date().getFullYear() + 1, event_date: '', start_time: '19:00', venue: '', status: 'draft', checkin_open: true, description: '' };
-const EMPTY_PARTICIPANT = { id: '', name: '', english: '', school: '', grade: '', topic: '', background: '', order_no: '' };
+const EMPTY_PARTICIPANT = { id: '', name: '', english: '', school: '', grade: '', batch: '', topic: '', background: '', order_no: '' };
 const EMPTY_JUDGE = { id: '', name: '', email: '', feishu_open_id: '', member_id: '', title: '', active: true };
 
 export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
@@ -1049,7 +1049,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
 
   const filteredParticipants = participants.filter(p => {
     const q = query.trim().toLowerCase();
-    if (q && !`${p.name}${p.english}${p.school}${p.grade}${p.topic}`.toLowerCase().includes(q)) return false;
+    if (q && !`${p.name}${p.english}${p.school}${p.grade}${p.batch}${p.topic}`.toLowerCase().includes(q)) return false;
     if (rosterFilter === 'checked') return p.checked_in;
     if (rosterFilter === 'unchecked') return !p.checked_in;
     return true;
@@ -1057,8 +1057,8 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
 
   const exportRoster = () => {
     const rows = [
-      ['序号', '姓名', '英文名', '学校', '年级', '演讲主题', '背景资料', '签到状态', '签到时间'],
-      ...participants.map(p => [p.order_no || '', p.name, p.english, p.school, p.grade, p.topic, p.background, p.checked_in ? '已签到' : '未签到', p.checked_at || '']),
+      ['序号', '活动环节', '姓名', '英文名', '学校 / 身份背景', '组别', '演讲主题', '背景资料', '签到状态', '签到时间'],
+      ...participants.map(p => [p.order_no || '', p.batch, p.name, p.english, p.school, p.grade, p.topic, p.background, p.checked_in ? '已签到' : '未签到', p.checked_at || '']),
     ];
     downloadCsv(`开放麦名单_${event?.title || 'event'}.csv`, rows);
     notify(L(isEn, '名单已导出为 CSV', 'Roster exported as CSV'));
@@ -1066,13 +1066,13 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
 
   const exportResults = () => {
     const rows = [
-      ['序号', '姓名', '英文名', '学校', '年级', '演讲主题', '签到状态', '签到时间',
+      ['序号', '活动环节', '姓名', '英文名', '学校 / 身份背景', '组别', '演讲主题', '签到状态', '签到时间',
         ...resultJudges.flatMap(j => [`${j.name} 总分`, `${j.name} 状态`, `${j.name} 备注`]),
         '平均分', '已提交评委数', '平均分排名'],
       ...sortedParticipants.map(p => {
         const submitted = resultJudges.map(j => scoreFor(p.id, j.id)).filter(s => s && s.status === 'submitted');
         return [
-          p.order_no || '', p.name, p.english, p.school, p.grade, p.topic,
+          p.order_no || '', p.batch, p.name, p.english, p.school, p.grade, p.topic,
           p.checked_in ? '已签到' : '未签到', p.checked_at || '',
           ...resultJudges.flatMap(j => {
             const s = scoreFor(p.id, j.id);
@@ -1210,7 +1210,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
                         {filteredParticipants.map(p => (
                           <tr key={p.id}>
                             <td><span className="om-order-no">{p.order_no ? pad2(p.order_no) : '·'}</span></td>
-                            <td><strong>{p.name}</strong>{p.english && <small>{p.english}</small>}<small>{[p.school, p.grade].filter(Boolean).join(' · ') || '—'}</small></td>
+                            <td><strong>{p.name}</strong>{p.english && <small>{p.english}</small>}<small>{[p.batch, p.grade].filter(Boolean).join(' · ') || '—'}</small>{p.school && <small title={p.school}>{p.school}</small>}</td>
                             <td className="om-cell-topic">{p.topic || <span className="om-muted">—</span>}</td>
                             <td className="om-cell-bg"><span title={p.background}>{p.background || '—'}</span></td>
                             <td>
@@ -1385,7 +1385,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
                             return (
                               <tr key={p.id} className={`om-result-row ${resultId === p.id ? 'selected' : ''}`} onClick={() => setResultId(resultId === p.id ? '' : p.id)}>
                                 <td><span className="om-order-no">{p.order_no ? pad2(p.order_no) : '·'}</span></td>
-                                <td><strong>{p.name}</strong><small>{[p.school, p.grade].filter(Boolean).join(' · ') || '—'}</small></td>
+                                <td><strong>{p.name}</strong><small>{[p.batch, p.grade].filter(Boolean).join(' · ') || p.school || '—'}</small></td>
                                 <td>{p.checked_in ? <span className="om-pill green"><i />{L(isEn, '已签到', 'Yes')}</span> : <span className="om-pill gray"><i />{L(isEn, '未签到', 'No')}</span>}</td>
                                 {resultJudges.map(j => {
                                   const s = scoreFor(p.id, j.id);
@@ -1487,7 +1487,7 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
         >
           <div className="om-import-help">
             <p><strong>{L(isEn, '每行一位学生，列顺序为：', 'One student per line, columns in this order:')}</strong></p>
-            <code>{L(isEn, '姓名 | 英文名 | 学校 | 年级 | 演讲主题 | 背景资料 | 出场序号', 'Name | English | School | Grade | Topic | Background | Order no.')}</code>
+            <code>{L(isEn, '姓名 | 英文名 | 学校 | 组别 | 演讲主题 | 背景资料 | 出场序号 | 活动环节（可选）', 'Name | English | School | Grade | Topic | Background | Order no. | Batch (optional)')}</code>
             <p className="om-muted">{L(isEn, '支持从 Excel / 飞书表格直接复制粘贴（Tab 分隔），也支持 | 或逗号分隔；表头行会自动忽略；除姓名外均可留空，序号留空时自动顺延。', 'Paste directly from Excel / Feishu Sheets (tab-separated), or use | or commas. Header rows are skipped. Only name is required.')}</p>
           </div>
           <textarea className="om-import-textarea" rows={9} value={importText} onChange={e => setImportText(e.target.value)} placeholder={L(isEn, '林知夏\tLin Zhixia\t华东师范大学\t大二\t把失败讲成一个好故事\t校辩论队主力……\t1', 'Lin Zhixia\tLin Zhixia\tECNU\tSophomore\tTurning failure into a story\tDebate team lead…\t1')} />
@@ -1595,6 +1595,7 @@ function ParticipantModal({ initial, isEn, busy, onClose, onSave }) {
         <label className="field"><span className="field-label">{L(isEn, '英文名', 'English name')}</span><input value={form.english} onChange={e => set({ english: e.target.value })} /></label>
         <label className="field"><span className="field-label">{L(isEn, '学校 / 单位', 'School')}</span><input value={form.school} onChange={e => set({ school: e.target.value })} /></label>
         <label className="field"><span className="field-label">{L(isEn, '年级 / 身份', 'Grade')}</span><input value={form.grade} onChange={e => set({ grade: e.target.value })} /></label>
+        <label className="field"><span className="field-label">{L(isEn, '活动环节 / 批次', 'Session / batch')}<small>{L(isEn, '如：第1批 · 9:50 签到', 'e.g. Batch 1 · 9:50 check-in')}</small></span><input value={form.batch || ''} onChange={e => set({ batch: e.target.value })} /></label>
         <label className="field"><span className="field-label">{L(isEn, '出场序号', 'Order no.')}</span><input type="number" min="1" value={form.order_no} onChange={e => set({ order_no: e.target.value })} placeholder={L(isEn, '留空自动排后', 'Auto at end')} /></label>
         <label className="field"><span className="field-label">{L(isEn, '演讲主题', 'Talk topic')}</span><input value={form.topic} onChange={e => set({ topic: e.target.value })} /></label>
         <label className="field field-full"><span className="field-label">{L(isEn, '背景资料', 'Background')}<small>{L(isEn, '经历、亮点、推荐理由等，仅评委与管理员可见', 'Experience, highlights, recommendation — judges & admins only')}</small></span><textarea rows={6} value={form.background} onChange={e => set({ background: e.target.value })} /></label>

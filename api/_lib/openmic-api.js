@@ -195,7 +195,7 @@ async function handleJudge(req, res) {
         .map(normalizeParticipant)
         .sort((a, b) => (a.order_no || 9999) - (b.order_no || 9999) || a.name.localeCompare(b.name, 'zh'))
         .map(p => ({
-          id: p.id, name: p.name, english: p.english, school: p.school, grade: p.grade,
+          id: p.id, name: p.name, english: p.english, school: p.school, grade: p.grade, batch: p.batch,
           topic: p.topic, background: p.background, order_no: p.order_no,
           checked_in: checkMap.has(p.id),
           checked_at: checkMap.get(p.id) || '',
@@ -323,14 +323,15 @@ const parseImportLines = text => {
     else cells = line.split(/[,，]/);
     cells = cells.map(c => String(c || '').trim());
     if (index === 0 && /^(姓名|学生姓名|name)$/i.test(cells[0] || '')) return; // 表头
-    const [name, english, school, grade, topic, background, orderRaw] = cells;
+    const [name, english, school, grade, topic, background, orderRaw, batchRaw] = cells;
     if (!name) { errors.push(`第 ${index + 1} 行缺少姓名`); return; }
     const order = toInt(orderRaw, 0);
     rows.push({
       name: name.slice(0, 100),
       english: (english || '').slice(0, 100),
-      school: (school || '').slice(0, 200),
+      school: (school || '').slice(0, 600),
       grade: (grade || '').slice(0, 100),
+      batch: (batchRaw || '').slice(0, 100),
       topic: (topic || '').slice(0, 300),
       background: (background || '').slice(0, 5000),
       order_no: order >= 1 && order <= 9999 ? order : 0,
@@ -440,8 +441,9 @@ async function handleAdmin(req, res) {
         event_id: eventId,
         name,
         english: String(input.english ?? '').trim().slice(0, 100),
-        school: String(input.school ?? '').trim().slice(0, 200),
+        school: String(input.school ?? '').trim().slice(0, 600),
         grade: String(input.grade ?? '').trim().slice(0, 100),
+        batch: String(input.batch ?? '').trim().slice(0, 100),
         topic: String(input.topic ?? '').trim().slice(0, 300),
         background: String(input.background ?? '').trim().slice(0, 5000),
         order_no: order >= 1 && order <= 9999 ? order : undefined,
