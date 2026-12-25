@@ -16,6 +16,7 @@ import {
   Upload, UserCheck, UserRound, Users, X,
 } from 'lucide-react';
 import { useDialogA11y } from './a11y';
+import { A11yButton } from './accessibility';
 
 const OM_API = '/api/openmic';
 const pad2 = n => String(n).padStart(2, '0');
@@ -1876,6 +1877,7 @@ export function OpenMicJudgeShell({ session, onLogout, language, setLanguage }) 
           <div className="topbar-right">
             <span className="om-role-chip"><ShieldCheck size={14} />{L(isEn, '评委', 'Judge')} · {session?.name || ''}</span>
             <button className="language-button" onClick={() => setLanguage(isEn ? 'zh' : 'en')}><Globe2 size={16} /><span>{isEn ? 'English' : '中文'}</span></button>
+            <A11yButton isEn={isEn} />
             <button className="icon-button" onClick={onLogout} title={L(isEn, '退出登录', 'Sign out')}><LogOut size={18} /></button>
           </div>
         </header>

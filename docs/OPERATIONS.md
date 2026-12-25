@@ -279,3 +279,11 @@ APPWRITE_KEY=<your-key> node scripts/seed-hall.mjs
 - **无障碍（S4）**：`src/a11y.js` 统一弹窗焦点陷阱/Esc/焦点归还（App Modal、OpenMic OmModal、事件 Sheet、签到弹窗、二维码弹窗）；图标按钮补 aria-label，导航 aria-current，Toast role=status，错误 role=alert，跳过导航链接，移动端触控目标≥44px，`prefers-reduced-motion` 降级。
 - **性能体感（S6）**：评委台/管理后台/签到页骨架屏（shimmer），顶部同步进度条，缓存/失败横幅说明。
 - **文案一致性（S5）**：角色统一为「管理员」（不再用「超级管理员」）；年度大会中文口径统一「第 10 届年度大会」；`html lang` 随语言切换；新增 `docs/CONTENT-GLOSSARY.md` 术语表；开放麦全流程双语文案补齐。历史管理类弹窗的英文长尾见术语表说明。
+
+## 19. 无障碍入口与设置页（2026-12-25 晚）
+
+- 顶部栏语言切换右侧新增**圆形无障碍按钮**（`Accessibility` 图标，`src/accessibility.jsx` 的 `A11yButton`），同时出现在登录页右上角与外部评委外壳；点击进入 `/accessibility?from=<来源路径>`，返回时回到来源页。
+- `/accessibility` 为公开路由（无需登录），页面提供：文字大小（标准 100% / 大 112% / 特大 125%）、高对比度、减弱动效、链接下划线四个开关；偏好存 `localStorage` 键 `tedx-hub-a11y-prefs`，`main.jsx` 在首屏渲染前调用 `initA11yPrefs()` 应用，避免闪烁。
+- 页面同时给出键盘快捷键说明与无障碍声明（目标 WCAG 2.1 AA、已知限制、反馈途径），并支持中英文切换与「恢复默认设置」。
+- 实现方式：偏好写入 `<html data-a11y-font / data-a11y-contrast / data-a11y-motion / data-a11y-links>`，样式在 `src/accessibility.css`（字号通过 `#root { zoom }` 整页缩放，高对比度覆盖 CSS 变量与边框）。
+- 「更新说明」新增 v1.6「开放麦与无障碍体验」条目。

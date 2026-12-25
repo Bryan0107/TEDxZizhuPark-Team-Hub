@@ -21,6 +21,7 @@ const Charts = {
 import { teams as initialTeams, members as initialMembers, initialTasks, initialReports, pointTransactions, reserveVolunteers } from './data';
 import { fetchTable, syncTable, saveRow, fetchSettings, saveSettings, fetchAppSetting, saveAppSetting, removeRow, pingCloud, setAppwriteSession, subscribeApiEvents, reportApiError, APPWRITE_ENDPOINT, APPWRITE_PROJECT, DB } from './api';
 import { useDialogA11y } from './a11y';
+import { AccessibilityPage, A11yButton } from './accessibility';
 import HallOfHonor, { HallAdmin } from './hall';
 import { OpenMicCheckinPage, OpenMicJudgePage, OpenMicAdminPage, OpenMicJudgeShell } from './openmic';
 import { EventsPage, CheckInPage } from './events';
@@ -790,7 +791,7 @@ function LoginPage({ onLogin, language, setLanguage }) {
       <span className="login-brand-x">x</span>
     </section>
     <section className="login-panel">
-      <div className="login-panel-top"><button className="language-button" onClick={() => setLanguage(isEn ? 'zh' : 'en')}><Globe2 size={16} /><span>{isEn ? '中文' : 'English'}</span><ChevronDown size={13} /></button></div>
+      <div className="login-panel-top"><button className="language-button" onClick={() => setLanguage(isEn ? 'zh' : 'en')}><Globe2 size={16} /><span>{isEn ? '中文' : 'English'}</span><ChevronDown size={13} /></button><A11yButton isEn={isEn} /></div>
       <form className="login-form" onSubmit={submit}>{formBody}</form>
       <div className="login-panel-footer">© 2026 TEDxZizhuPark · Ideas change everything.</div>
       {legalFooter}
@@ -837,6 +838,10 @@ export default function App() {
     return () => { alive = false; };
   }, []);
   const handleLogout = async () => { await Promise.all([signOut().catch(() => null), logoutFeishu().catch(() => null)]); setSession(null); };
+  // 无障碍设置页独立路由，登录前后都可直接访问。
+  if (window.location.pathname.startsWith('/accessibility')) {
+    return <AccessibilityPage language={language} setLanguage={setLanguage} />;
+  }
   // 公开十周年纪念馆独立路由，无需登录。
   if (window.location.pathname.startsWith('/hall-of-honor')) {
     return <HallOfHonor onExit={() => { window.history.pushState({}, '', '/'); window.location.reload(); }} />;
@@ -1408,6 +1413,7 @@ function MainApp({ session, onLogout, onSessionUpdate, language, setLanguage }) 
         <div className="topbar-right">
           <div className="global-search"><Search size={17} /><input value={search} onChange={e => setSearch(e.target.value)} onFocus={() => setSearchFocus(true)} placeholder={t('searchPlaceholder')} /><kbd>⌘ K</kbd>{searchFocus && search && <div className="search-results">{searchResults.length ? searchResults.map((r, i) => <button key={i} onClick={() => { r.action(); setSearch(''); setSearchFocus(false); }}><span>{r.type}</span><div><strong>{r.title}</strong><small>{r.subtitle}</small></div><ChevronRight size={15} /></button>) : <div className="search-empty">{isEn ? `No results for “${search}”` : `没有找到“${search}”相关内容`}</div>}</div>}</div>
           <div className="language-switcher"><button type="button" className="language-button" aria-haspopup="menu" aria-expanded={languageOpen} aria-label={isEn ? 'Switch language, current English' : '切换语言，当前中文'} onClick={() => { setLanguageOpen(!languageOpen); setNotificationsOpen(false); }}><Globe2 size={16} aria-hidden="true" /><span>{isEn ? 'English' : '中文'}</span><ChevronDown size={13} aria-hidden="true" /></button>{languageOpen && <div className="language-menu" role="menu">{[['zh', '中文', '简体中文'], ['en', 'English', 'English interface']].map(([key, label, hint]) => <button type="button" role="menuitemradio" aria-checked={language === key} key={key} onClick={() => { setLanguage(key); setLanguageOpen(false); notify(key === 'en' ? 'Interface language updated' : '界面语言已切换'); }}><div><strong>{label}</strong><small>{hint}</small></div>{language === key && <Check size={15} />}</button>)}</div>}</div>
+          <A11yButton isEn={isEn} from={PAGE_PATHS[activePage] || '/'} />
           <div className="notification-wrap">
             <button type="button" className="icon-button notification-button" aria-label={unreadCount > 0 ? (isEn ? `Notifications, ${unreadCount} unread` : `通知，${unreadCount} 条未读`) : (isEn ? 'Notifications' : '通知')} aria-haspopup="true" aria-expanded={notificationsOpen} onClick={() => { setNotificationsOpen(!notificationsOpen); setLanguageOpen(false); }}>
               <Bell size={19} aria-hidden="true" />
