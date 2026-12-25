@@ -31,11 +31,15 @@ const ROUTES = {
   '/api/feishu/oauth/callback': 'api/feishu/oauth/callback.js',
   '/api/hall/story': 'api/hall/story.js',
   '/api/hall/media': 'api/hall/media.js',
-  '/api/openmic/me': 'api/openmic/me.js',
-  '/api/openmic/checkin': 'api/openmic/checkin.js',
-  '/api/openmic/judge': 'api/openmic/judge.js',
-  '/api/openmic/admin': 'api/openmic/admin.js',
   '/api/cron/feishu-sync': 'api/cron/feishu-sync.js',
+};
+
+// 开放麦接口与线上保持一致：都由 api/session.js 通过 __om 分发（复用已有函数，不新增函数）。
+const OM_ROUTES = {
+  '/api/openmic/me': 'me',
+  '/api/openmic/checkin': 'checkin',
+  '/api/openmic/judge': 'judge',
+  '/api/openmic/admin': 'admin',
 };
 
 const readBody = req => new Promise(resolve => {
@@ -64,7 +68,7 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  const handlerPath = ROUTES[url.pathname];
+  const handlerPath = ROUTES[url.pathname] || (OM_ROUTES[url.pathname] ? 'api/session.js' : undefined);
   if (!handlerPath) {
     res.writeHead(404, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify({ ok: false, error: 'NOT_FOUND', path: url.pathname }));
@@ -72,6 +76,7 @@ const server = http.createServer(async (req, res) => {
 
   // 补齐 Vercel 风格的 req 形状
   req.query = Object.fromEntries(url.searchParams.entries());
+  if (OM_ROUTES[url.pathname]) req.query.__om = OM_ROUTES[url.pathname];
   if (req.method !== 'GET' && req.method !== 'HEAD') req.body = await readBody(req);
 
   // 补齐 res 的 Vercel 辅助方法

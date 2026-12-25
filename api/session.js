@@ -14,6 +14,13 @@ import { findOne } from './_lib/store.js';
 import { ensureSessionForMember, appwriteSessionValid, identityReady } from './_lib/appwrite-identity.js';
 
 export default async function handler(req, res) {
+  // 开放麦接口通过 vercel.json 重写到本函数（__om 指定子路由），
+  // 复用已有 Serverless Function，避免新增函数超出 Hobby 计划 12 个上限。
+  const omRoute = req.query?.__om;
+  if (omRoute) {
+    const { handleOpenMic } = await import('./_lib/openmic-api.js');
+    return handleOpenMic(String(omRoute), req, res);
+  }
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'DELETE' || req.method === 'POST') {

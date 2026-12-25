@@ -1,5 +1,9 @@
 {
   "rewrites": [
+    { "source": "/api/openmic/me", "destination": "/api/session?__om=me" },
+    { "source": "/api/openmic/checkin", "destination": "/api/session?__om=checkin" },
+    { "source": "/api/openmic/judge", "destination": "/api/session?__om=judge" },
+    { "source": "/api/openmic/admin", "destination": "/api/session?__om=admin" },
     { "source": "/(.*)", "destination": "/index.html" }
   ],
   "crons": [
