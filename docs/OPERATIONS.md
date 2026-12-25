@@ -260,3 +260,5 @@ APPWRITE_KEY=<your-key> node scripts/seed-hall.mjs
 - 初始化/演示脚本：`node --env-file=.env.local scripts/setup-openmic.mjs`（建表 + 默认评分标准，已执行）；`--demo` 写入演示活动，`--clean-demo` 清理演示数据。
 - 本地联调登录助手：`scripts/dev-api-server.mjs` 提供 `/api/dev/login?role=admin|judge|member&email=...&next=/...`（仅本地脚本，不部署）。
 - 当前初始状态：保留 1 场「开放麦 · 2027 讲者选拔」草稿活动（无学生、无评委），管理员补全后把状态改为「进行中」即开放签到与评分。
+
+> 部署备注：Hobby 计划每个 Deployment 最多 12 个 Serverless Function，项目原有 12 个接口已占满。开放麦 4 个接口不再单独建函数，而是由 `api/_lib/openmic-api.js` 实现，经 `vercel.json` 把 `/api/openmic/{me,checkin,judge,admin}` 重写到已有 `/api/session?__om=<route>`（`api/session.js` 检测到 `__om` 即分发）。本地 `scripts/dev-api-server.mjs` 用同一分发逻辑，行为与线上一致；新增接口时不要直接往 `api/` 加函数文件。
