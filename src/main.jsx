@@ -7,6 +7,7 @@ import './login.css';
 import './features.css';
 import './mobile.css';
 import './openmic.css';
+import './onboarding.css';
 
 // 首屏渲染前应用无障碍偏好（字号 / 高对比度 / 减弱动效 / 链接下划线），避免闪烁。
 initA11yPrefs();

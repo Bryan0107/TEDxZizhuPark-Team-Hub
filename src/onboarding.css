@@ -1,0 +1,206 @@
+/* ============================================================
+   新手指导 · 侧栏收起 · 角色化空状态
+   ============================================================ */
+
+/* ── 侧栏头部（品牌 + 收起按钮） ── */
+.sidebar-head { display: flex; align-items: center; gap: 2px; }
+.sidebar-head .brand { flex: 1; min-width: 0; }
+.brand-mini {
+  display: none; width: 34px; height: 34px; border-radius: 10px; place-items: center;
+  background: var(--ink); color: #fff; font-size: 20px; font-weight: 700; line-height: 1; font-style: italic;
+}
+.sidebar-toggle {
+  width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center;
+  border: 0; background: transparent; color: var(--muted); border-radius: var(--r-sm); cursor: pointer;
+  transition: background .16s var(--ease), color .16s var(--ease);
+}
+.sidebar-toggle:hover { background: rgba(30, 26, 21, .06); color: var(--ink); }
+.sidebar-toggle:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+/* 顶栏恢复入口（收起后出现） */
+.sidebar-expand-btn.icon-button { display: none; }
+@media (min-width: 1021px) { .sidebar-expand-btn.icon-button { display: inline-grid; } }
+@media (max-width: 1020px) { .sidebar-toggle { display: none; } }
+
+/* ── 收起态（仅桌面端） ── */
+@media (min-width: 1021px) {
+  .sidebar.collapsed { width: 72px; padding: 0 8px; }
+  .app-shell.has-collapsed-sidebar .main-shell { margin-left: 72px; }
+  .sidebar.collapsed .sidebar-head { flex-direction: column; align-items: center; gap: 2px; padding-top: 10px; }
+  .sidebar.collapsed .sidebar-head .brand { flex: none; min-height: 0; padding: 4px 0; justify-content: center; width: 100%; }
+  .sidebar.collapsed .brand-lockup { display: none; }
+  .sidebar.collapsed .brand-mini { display: grid; }
+  .sidebar.collapsed .sidebar-toggle { width: 40px; height: 32px; }
+  .sidebar.collapsed .year-switch { display: none; }
+  .sidebar.collapsed .side-nav { padding-top: 8px; }
+  .sidebar.collapsed .nav-label { display: none; }
+  .sidebar.collapsed .nav-group { margin: 0; }
+  .sidebar.collapsed .nav-group + .nav-group { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+  .sidebar.collapsed .nav-item { width: 44px; height: 40px; padding: 0; margin: 2px auto; justify-content: center; gap: 0; }
+  .sidebar.collapsed .nav-item > span,
+  .sidebar.collapsed .nav-item > em { display: none; }
+  .sidebar.collapsed .nav-item.active:before { left: -8px; top: 11px; bottom: 11px; }
+  .sidebar.collapsed .sidebar-bottom { padding-top: 6px; }
+  .sidebar.collapsed .side-guide-btn { width: 44px; height: 38px; padding: 0; margin: 4px auto 8px; justify-content: center; }
+  .sidebar.collapsed .side-guide-btn span { display: none; }
+  .sidebar.collapsed .profile { width: 44px; margin: 0 auto; padding: 4px; justify-content: center; }
+  .sidebar.collapsed .profile > div,
+  .sidebar.collapsed .profile > svg { display: none; }
+  .sidebar.collapsed .profile-menu { left: 56px; right: auto; width: 220px; bottom: 6px; }
+}
+
+/* ── 紧凑的「开启新手指导」按钮 ── */
+.side-guide-btn {
+  width: calc(100% - 4px); height: 32px; margin: 4px 2px 8px; padding: 0 8px;
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: var(--r-ctrl); background: transparent;
+  color: var(--ink-2); font-size: 12px; font-weight: 400; line-height: 1; text-align: left; cursor: pointer;
+  transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease);
+}
+.side-guide-btn svg { flex: none; color: var(--muted); }
+.side-guide-btn:hover { background: rgba(30, 26, 21, .045); color: var(--ink); border-color: rgba(30, 26, 21, .16); }
+.side-guide-btn:hover svg { color: var(--red-ink); }
+.side-guide-btn:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+/* ============================================================
+   新手指导弹窗
+   ============================================================ */
+.guide-backdrop { z-index: 240; padding: 20px; }
+.modal.guide-modal {
+  width: min(880px, calc(100vw - 32px)); max-width: none; padding: 0; overflow: hidden;
+  display: flex; flex-direction: column; max-height: min(88vh, 760px);
+  border-radius: 16px; background: var(--paper); border: 1px solid var(--line);
+  box-shadow: 0 24px 70px rgba(30, 26, 21, .24);
+}
+.modal.guide-modal:focus { outline: none; }
+.guide-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 22px 24px 18px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #fff9f7 0%, var(--paper) 100%);
+}
+.guide-role { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--red-ink); letter-spacing: .02em; margin-bottom: 6px; }
+.guide-head h2 { font-size: 21px; font-weight: 600; letter-spacing: -.01em; line-height: 1.35; margin: 0 0 5px; color: var(--ink); }
+.guide-head p { font-size: 13.5px; line-height: 1.65; color: var(--muted); margin: 0; }
+.guide-body { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; flex: 1; overflow: hidden; }
+.guide-steps { list-style: none; margin: 0; padding: 16px 12px; border-right: 1px solid var(--line); background: #fbf8f1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.guide-step-btn {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid transparent;
+  border-radius: 10px; background: transparent; text-align: left; color: var(--ink-2); font-size: 13px; line-height: 1.45; cursor: pointer;
+}
+.guide-step-btn > span {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.guide-step-btn strong { font-weight: 500; }
+.guide-step-btn:hover { background: rgba(30, 26, 21, .04); color: var(--ink); }
+.guide-step-btn.active { background: #fff; border-color: rgba(212, 38, 26, .28); color: var(--ink); box-shadow: 0 1px 3px rgba(30, 26, 21, .06); }
+.guide-step-btn.active > span { background: var(--red); border-color: var(--red); color: #fff; }
+.guide-step-btn.done > span { background: #eaf3ee; border-color: #cfe5d9; color: var(--ok); }
+.guide-step-btn:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.guide-panel { padding: 22px 26px 24px; overflow-y: auto; min-width: 0; }
+.guide-step-count { display: inline-block; font-size: 12px; color: var(--red-ink); font-weight: 500; letter-spacing: .02em; margin-bottom: 8px; }
+.guide-panel h3 { font-size: 19px; font-weight: 600; line-height: 1.4; margin: 0 0 10px; color: var(--ink); }
+.guide-desc { font-size: 14.5px; line-height: 1.8; color: var(--ink-2); margin: 0 0 16px; }
+.guide-tips { list-style: none; margin: 0 0 18px; padding: 14px 16px; border-radius: 12px; background: #fffdf8; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 9px; }
+.guide-tips li { display: flex; align-items: flex-start; gap: 8px; font-size: 13.5px; line-height: 1.65; color: var(--ink-2); }
+.guide-tips svg { flex: none; margin-top: 3px; color: var(--ok); }
+.guide-go { height: 36px; font-size: 13px; }
+.guide-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 22px; border-top: 1px solid var(--line); background: #fbf8f1; }
+.guide-progress-dots { display: inline-flex; align-items: center; gap: 6px; }
+.guide-progress-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(30, 26, 21, .16); }
+.guide-progress-dots i.active { width: 18px; border-radius: 4px; background: var(--red); }
+.guide-foot-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.guide-foot-actions .button { height: 36px; font-size: 13px; padding: 0 14px; }
+.guide-foot-actions .button[disabled] { opacity: .4; cursor: not-allowed; }
+
+/* ============================================================
+   角色化空状态引导卡
+   ============================================================ */
+.role-empty-guide {
+  position: relative; display: flex; flex-direction: column; gap: 16px;
+  padding: 26px 28px; border: 1px solid var(--line); border-radius: var(--r-card);
+  background: linear-gradient(180deg, #fffaf7 0%, var(--paper) 46%);
+}
+.role-empty-icon {
+  width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center;
+  background: #fbeae7; color: var(--red-ink); margin-bottom: 2px;
+}
+.role-empty-copy { max-width: 62ch; }
+.role-empty-eyebrow { display: block; font-size: 12.5px; color: var(--red-ink); font-weight: 500; margin-bottom: 5px; }
+.role-empty-copy h2 { font-size: 22px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; color: var(--ink); margin: 0 0 8px; }
+.role-empty-copy p { font-size: 14.5px; line-height: 1.75; color: var(--ink-2); margin: 0; }
+.role-empty-steps { list-style: none; margin: 2px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.role-empty-steps li { display: flex; align-items: flex-start; gap: 10px; padding: 15px 15px 14px; background: #fff; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
+.role-empty-num {
+  width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.role-empty-steps strong { display: block; font-size: 14px; font-weight: 600; line-height: 1.5; color: var(--ink); margin-bottom: 3px; }
+.role-empty-steps p { font-size: 13px; line-height: 1.65; color: var(--muted); margin: 0; }
+.role-empty-link {
+  display: inline-flex; align-items: center; gap: 3px; margin-top: 8px; padding: 2px 0; border: 0; background: none;
+  color: var(--red-ink); font-size: 13px; font-weight: 500; cursor: pointer;
+}
+.role-empty-link:hover { text-decoration: underline; text-underline-offset: 2px; }
+.role-empty-link:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; border-radius: 4px; }
+.role-empty-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.role-empty-actions .button { height: 36px; font-size: 13px; }
+
+/* 紧凑版：用于窄栏（评委台名单空态） */
+.role-empty-guide.compact { padding: 18px 16px; gap: 10px; margin: 0; background: var(--paper); }
+.role-empty-guide.compact .role-empty-icon { width: 36px; height: 36px; border-radius: 10px; }
+.role-empty-guide.compact .role-empty-copy h2 { font-size: 15px; margin-bottom: 4px; }
+.role-empty-guide.compact .role-empty-copy p { font-size: 13px; line-height: 1.65; }
+.role-empty-guide.compact .role-empty-steps { grid-template-columns: 1fr; gap: 8px; }
+.role-empty-guide.compact .role-empty-steps li { padding: 0; border: 0; background: transparent; gap: 8px; }
+.role-empty-guide.compact .role-empty-num { width: 20px; height: 20px; font-size: 11px; }
+.role-empty-guide.compact .role-empty-steps strong { font-size: 13px; margin-bottom: 1px; }
+.role-empty-guide.compact .role-empty-steps p { font-size: 12.5px; }
+.role-empty-guide.compact .role-empty-actions .button { height: 32px; font-size: 12px; }
+
+/* 通用 EmptyState 的轻量操作区 */
+.empty-state-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.empty-state-actions button {
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--r-ctrl); background: #fff;
+  color: var(--ink-2); font-size: 12.5px; cursor: pointer;
+}
+.empty-state-actions button:hover { border-color: rgba(212, 38, 26, .35); color: var(--red-ink); }
+.empty-state-actions button:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+/* 首次登录的引导横幅（轻量提示条） */
+.first-run-tip {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 14px;
+  border: 1px solid rgba(212, 38, 26, .18); border-radius: 10px; background: #fff8f5;
+  font-size: 13px; line-height: 1.55; color: var(--ink-2);
+}
+.first-run-tip svg { flex: none; color: var(--red-ink); }
+.first-run-tip span { flex: 1; min-width: 0; }
+.first-run-tip button { border: 0; background: transparent; color: var(--red-ink); font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 4px 2px; white-space: nowrap; }
+
+/* 窄屏适配 */
+@media (max-width: 960px) {
+  .role-empty-steps { grid-template-columns: 1fr; }
+  .role-empty-guide { padding: 22px 20px; }
+}
+@media (max-width: 720px) {
+  .guide-backdrop { padding: 0; }
+  .modal.guide-modal { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; }
+  .guide-head { padding: 16px 16px 14px; }
+  .guide-head h2 { font-size: 18px; }
+  .guide-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  .guide-steps { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 10px 12px; gap: 6px; }
+  .guide-steps li { flex: 0 0 auto; }
+  .guide-step-btn { width: auto; padding: 7px 10px; gap: 7px; white-space: nowrap; }
+  .guide-step-btn strong { font-size: 12.5px; }
+  .guide-panel { padding: 18px 16px 20px; }
+  .guide-panel h3 { font-size: 17px; }
+  .guide-desc { font-size: 14px; }
+  .guide-foot { padding: 11px 16px; }
+  .guide-progress-dots { display: none; }
+  .guide-foot-actions { width: 100%; }
+  .guide-foot-actions .button { flex: 1; justify-content: center; }
+  .role-empty-copy h2 { font-size: 19px; }
+  .role-empty-steps li { padding: 12px; }
+  .role-empty-guide { padding: 18px 16px; border-radius: 12px; }
+}

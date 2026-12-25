@@ -13,10 +13,11 @@ import {
   CircleAlert, ClipboardCheck, Clock3, Copy, Download, ExternalLink, Eye, FileSpreadsheet, Globe2,
   Info, ListChecks, LockKeyhole, LogOut, MapPin, Menu, Mic, Pencil, Plus, QrCode, RefreshCw, RotateCcw,
   Save, Search, Send, Settings2, ShieldCheck, SlidersHorizontal, Sparkles, Star, Trash2, Trophy,
-  Upload, UserCheck, UserRound, Users, X,
+  Upload, UserCheck, UserRound, Users, X, PanelLeftClose, PanelLeftOpen,
 } from 'lucide-react';
 import { useDialogA11y } from './a11y';
 import { A11yButton } from './accessibility';
+import { OnboardingGuide, GuideButton, RoleEmptyGuide, GUIDE_EVENT, guideSeenKey, readSidebarCollapsed, writeSidebarCollapsed } from './onboarding';
 
 const OM_API = '/api/openmic';
 const pad2 = n => String(n).padStart(2, '0');
@@ -651,11 +652,11 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
       </div>
 
       {!event ? (
-        <div className="card om-state-card">
-          <span className="om-state-icon"><CalendarDays size={26} /></span>
-          <h3>{L(isEn, '还没有开放麦活动', 'No Open Mic event yet')}</h3>
-          <p>{L(isEn, '管理员在「开放麦管理」中创建活动并导入学生名单后，这里会显示待评审的学生。', 'Once an admin creates an event and imports students in Open Mic Admin, they will appear here.')}</p>
-        </div>
+        <RoleEmptyGuide
+          guideKey="judge"
+          isEn={isEn}
+          extraAction={<button type="button" className="button button-secondary" onClick={() => load(eventId, { silent: true })}><RefreshCw size={15} aria-hidden="true" />{L(isEn, '刷新看看', 'Refresh')}</button>}
+        />
       ) : (
         <>
           {event.status === 'draft' && <div className="om-banner amber"><Info size={17} /><span>{L(isEn, '活动处于筹备中：名单可预览，签到与评分将在活动开始后开放。', 'Event is in draft: roster is preview-only; check-in and scoring open once the event starts.')}</span></div>}
@@ -685,7 +686,16 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
               </div>
               <div className="om-roster-list">
                 {filtered.length === 0 ? (
-                  <div className="om-empty-line">{participants.length === 0 ? L(isEn, '本场活动尚未导入学生名单。', 'No students imported for this event yet.') : L(isEn, '没有符合筛选条件的学生。', 'No students match the filter.')}</div>
+                  participants.length === 0 ? (
+                    <RoleEmptyGuide
+                      guideKey="judgeRoster"
+                      isEn={isEn}
+                      variant="compact"
+                      extraAction={<button type="button" className="button button-secondary" onClick={() => load(eventId, { silent: true })}><RefreshCw size={15} aria-hidden="true" />{L(isEn, '刷新', 'Refresh')}</button>}
+                    />
+                  ) : (
+                    <div className="om-empty-line">{L(isEn, '没有符合筛选条件的学生，试试其他关键词或筛选条件。', 'No students match the filter. Try another keyword or filter.')}</div>
+                  )
                 ) : filtered.map(p => {
                   const s = scoreOf(p.id);
                   return (
@@ -718,6 +728,11 @@ export function OpenMicJudgePage({ isEn = false, notify = () => {}, session }) {
                   <span className="om-state-icon"><UserRound size={26} /></span>
                   <h3>{L(isEn, '选择一位学生开始评审', 'Select a student to review')}</h3>
                   <p>{L(isEn, '左侧名单展示每位学生的签到状态；点击后查看背景资料并在线打分。', 'Pick a student from the roster to view their background and submit a score.')}</p>
+                  <ul className="om-judge-hints">
+                    <li>{L(isEn, '先看签到状态，确认学生已到场', 'Check the check-in status first')}</li>
+                    <li>{L(isEn, '通读主题与背景资料再打分', 'Read the topic and background before scoring')}</li>
+                    <li>{L(isEn, '可先保存草稿，确认后提交', 'Save a draft first, submit when ready')}</li>
+                  </ul>
                 </div>
               ) : (
                 <>
@@ -1260,12 +1275,11 @@ export function OpenMicAdminPage({ isEn = false, notify = () => {}, session }) {
       </div>
 
       {!event ? (
-        <div className="card om-state-card">
-          <span className="om-state-icon"><CalendarDays size={26} /></span>
-          <h3>{L(isEn, '还没有开放麦活动', 'No Open Mic event yet')}</h3>
-          <p>{L(isEn, '创建一场活动，导入入选学生名单与评委后，参与者即可通过签到页自助签到，评委可登录打分。', 'Create an event, import the student roster and judges, and participants can self check-in while judges score online.')}</p>
-          <button className="button button-primary" onClick={() => setModal({ type: 'event', data: { ...EMPTY_EVENT } })}><Plus size={16} />{L(isEn, '创建第一场活动', 'Create the first event')}</button>
-        </div>
+        <RoleEmptyGuide
+          guideKey="adminOpenMic"
+          isEn={isEn}
+          extraAction={<button className="button button-primary" onClick={() => setModal({ type: 'event', data: { ...EMPTY_EVENT } })}><Plus size={16} aria-hidden="true" />{L(isEn, '创建第一场活动', 'Create the first event')}</button>}
+        />
       ) : (
         <>
           {event.status === 'draft' && <div className="om-banner amber"><Info size={17} /><span>{L(isEn, '活动处于筹备中：签到页暂不显示名单，评委端暂不能打分。将状态改为「进行中」后正式开放。', 'Event is in draft: check-in hides the roster and scoring is disabled. Switch status to Live to open.')}</span></div>}
@@ -1845,24 +1859,48 @@ export function OpenMicJudgeShell({ session, onLogout, language, setLanguage }) 
   const isEn = language === 'en';
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [toast, setToast] = useState('');
+  const [guide, setGuide] = useState(null);
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const toggleCollapsed = () => setCollapsed(prev => { const next = !prev; writeSidebarCollapsed(next); return next; });
+  useEffect(() => {
+    const open = e => setGuide({ topic: e.detail?.topic || '' });
+    window.addEventListener(GUIDE_EVENT, open);
+    return () => window.removeEventListener(GUIDE_EVENT, open);
+  }, []);
+  // 外部评委首次登录自动弹一次新手指导
+  useEffect(() => {
+    try {
+      const key = guideSeenKey(session);
+      if (!window.localStorage.getItem(key)) {
+        window.localStorage.setItem(key, '1');
+        setGuide({ firstTime: true });
+      }
+    } catch { /* ignore */ }
+  }, [session?.email]);
   useEffect(() => {
     if (!toast) return undefined;
     const timer = setTimeout(() => setToast(''), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
   return (
-    <div className="app-shell om-judge-shell">
+    <div className={`app-shell om-judge-shell ${collapsed ? 'has-collapsed-sidebar' : ''}`}>
       {sidebarOpen && <div className="sidebar-scrim" onClick={() => setSidebarOpen(false)} />}
-      <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`}>
-        <div className="brand"><img className="brand-lockup" src="/assets/brand-lockup.svg" alt="TEDxZizhuPark Team Hub" /></div>
+      <aside className={`sidebar ${collapsed ? 'collapsed' : ''} ${sidebarOpen ? 'open' : ''}`}>
+        <div className="sidebar-head">
+          <div className="brand"><img className="brand-lockup" src="/assets/brand-lockup.svg" alt="TEDxZizhuPark Team Hub" /><span className="brand-mini" aria-hidden="true">x</span></div>
+          <button type="button" className="sidebar-toggle" aria-expanded={!collapsed} aria-label={collapsed ? L(isEn, '展开侧栏', 'Expand sidebar') : L(isEn, '收起侧栏', 'Collapse sidebar')} title={collapsed ? L(isEn, '展开侧栏', 'Expand sidebar') : L(isEn, '收起侧栏', 'Collapse sidebar')} onClick={toggleCollapsed}>
+            {collapsed ? <PanelLeftOpen size={17} aria-hidden="true" /> : <PanelLeftClose size={17} aria-hidden="true" />}
+          </button>
+        </div>
         <nav className="side-nav">
           <div className="nav-group">
             <div className="nav-label">{L(isEn, '开放麦', 'Open Mic')}</div>
-            <button className="nav-item active"><Mic size={16} strokeWidth={1.6} /><span>{L(isEn, '评委台', 'Judge Console')}</span></button>
-            <button className="nav-item" onClick={() => window.open('/openmic/checkin', '_blank', 'noopener')}><QrCode size={16} strokeWidth={1.6} /><span>{L(isEn, '签到页', 'Check-in page')}</span></button>
+            <button type="button" title={collapsed ? L(isEn, '评委台', 'Judge Console') : undefined} aria-label={collapsed ? L(isEn, '评委台', 'Judge Console') : undefined} className="nav-item active"><Mic size={16} strokeWidth={1.6} /><span>{L(isEn, '评委台', 'Judge Console')}</span></button>
+            <button type="button" title={collapsed ? L(isEn, '签到页', 'Check-in page') : undefined} aria-label={collapsed ? L(isEn, '签到页', 'Check-in page') : undefined} className="nav-item" onClick={() => window.open('/openmic/checkin', '_blank', 'noopener')}><QrCode size={16} strokeWidth={1.6} /><span>{L(isEn, '签到页', 'Check-in page')}</span></button>
           </div>
         </nav>
         <div className="sidebar-bottom">
+          <GuideButton isEn={isEn} onClick={() => setGuide({})} />
           <div className="profile-wrap">
             <button className="profile" onClick={onLogout}><span className="om-avatar">{(session?.name || 'J').slice(0, 1)}</span><div><strong>{session?.name || L(isEn, '评委', 'Judge')}</strong><span>{L(isEn, '开放麦评委', 'Open Mic Judge')}</span></div><LogOut size={18} /></button>
           </div>
@@ -1886,6 +1924,7 @@ export function OpenMicJudgeShell({ session, onLogout, language, setLanguage }) 
         </main>
         <footer className="app-footer"><span>TEDxZizhuPark Team Hub · Open Mic</span><span>Ideas change everything.</span></footer>
       </div>
+      {guide && <OnboardingGuide role="judge" isEn={isEn} initialKey={guide.topic || ''} onClose={() => setGuide(null)} />}
       {toast && <div className="toast" role="status" aria-live="polite"><span aria-hidden="true"><Check size={16} /></span>{toast}<button type="button" onClick={() => setToast('')} aria-label={L(isEn, '关闭提示', 'Dismiss')}><X size={15} /></button></div>}
     </div>
   );

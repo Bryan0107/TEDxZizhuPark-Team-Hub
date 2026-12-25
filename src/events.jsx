@@ -304,7 +304,7 @@ export function EventsPage({ events, setEvents, signups, setSignups, reload, mem
           </div>
         </div>
       </article>;
-    })}</div> : <div className="card empty-state"><span><CalendarDays size={24} /></span><h3>{L(isEn, '还没有活动', 'No events yet')}</h3><p>{L(isEn, '创建第一个活动后，成员即可报名并在现场扫码签到。', 'Create an event so members can sign up and check in.')}</p></div>}
+    })}</div> : <div className="card empty-state"><span><CalendarDays size={24} /></span><h3>{L(isEn, '还没有活动', 'No events yet')}</h3><p>{canManage ? L(isEn, '创建第一个活动后，成员即可报名并在现场扫码签到。', 'Create an event so members can sign up and check in.') : L(isEn, '管理员发布活动后会显示在这里。你可以先到「团队」认识队友，或在「我的积分」了解贡献记录。', 'Events published by admins will appear here. Meanwhile, meet your team or check My Points.')}</p></div>}
 
     {creating && <Sheet title={L(isEn, '新建活动', 'New event')} subtitle={L(isEn, '报名与签到会自动关联成员名册', 'Sign-ups and check-in link to the member roster')} onClose={() => setCreating(false)}
       footer={<><button className="button button-ghost" onClick={() => setCreating(false)}>{L(isEn, '取消', 'Cancel')}</button><button className="button button-primary" disabled={busy} onClick={createEvent}>{L(isEn, '创建', 'Create')}</button></>}>
