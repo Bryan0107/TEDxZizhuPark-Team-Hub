@@ -5,3 +5,5 @@ dist/
 .workbuddy/
 .vercel
 .env*
+backup/
+output/
