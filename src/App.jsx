@@ -23,6 +23,7 @@ import { teams as initialTeams, members as initialMembers, initialTasks, initial
 import { fetchTable, syncTable, saveRow, fetchSettings, saveSettings, fetchAppSetting, saveAppSetting, removeRow, pingCloud, setAppwriteSession, subscribeApiEvents, reportApiError, APPWRITE_ENDPOINT, APPWRITE_PROJECT, DB } from './api';
 import { useDialogA11y } from './a11y';
 import { AccessibilityPage, A11yButton } from './accessibility';
+import { HelpCenterPage, HelpStatusBoard, RiskNoticeModal } from './help';
 import { OnboardingGuide, GuideButton, RoleEmptyGuide, GUIDE_EVENT, guideSeenKey, readSidebarCollapsed, writeSidebarCollapsed } from './onboarding';
 import HallOfHonor, { HallAdmin } from './hall';
 import { OpenMicCheckinPage, OpenMicJudgePage, OpenMicAdminPage, OpenMicJudgeShell } from './openmic';
@@ -643,6 +644,8 @@ function LoginPage({ onLogin, language, setLanguage }) {
   const [busy, setBusy] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [legalDoc, setLegalDoc] = useState(null);
+  // 进入登录页时的服务状态风险提示（数据库迁移期间，登录后部分功能暂不可用）。
+  const [riskOpen, setRiskOpen] = useState(true);
   // media === null 表示接口还没返回，此时先不渲染任何登录版式（避免经典版先闪现再切瀑布流），
   // 而是用与最终版式一致的骨架占位；接口返回后一次性定稿。
   const [media, setMedia] = useState(null);
@@ -701,6 +704,10 @@ function LoginPage({ onLogin, language, setLanguage }) {
     </a>
     <p className="login-secure"><LockKeyhole size={14} /><span>{t('signInSecure')}</span></p>
     <p className="login-help">{t('signInHelp')}</p>
+    <p className="login-help-links">
+      <a className="login-help-link" href="/help">{isEn ? 'Help Center · System Status →' : '帮助中心 · 运行情况 →'}</a>
+    </p>
+    <HelpStatusBoard isEn={isEn} compact />
   </>;
 
   const legalFooter = <div className="login-legal-footer">
@@ -778,6 +785,7 @@ function LoginPage({ onLogin, language, setLanguage }) {
         <span>Ideas worth spreading</span>
       </footer>
       {legalModal}
+      {riskOpen && <RiskNoticeModal isEn={isEn} onClose={() => setRiskOpen(false)} />}
     </div>;
   }
 
@@ -799,6 +807,7 @@ function LoginPage({ onLogin, language, setLanguage }) {
       {legalFooter}
     </section>
     {legalModal}
+    {riskOpen && <RiskNoticeModal isEn={isEn} onClose={() => setRiskOpen(false)} />}
   </div>;
 }
 
@@ -843,6 +852,10 @@ export default function App() {
   // 无障碍设置页独立路由，登录前后都可直接访问。
   if (window.location.pathname.startsWith('/accessibility')) {
     return <AccessibilityPage language={language} setLanguage={setLanguage} />;
+  }
+  // 帮助中心（运行情况）独立路由，登录前后都可直接访问；当前仅含运行情况模块。
+  if (window.location.pathname.startsWith('/help')) {
+    return <HelpCenterPage language={language} setLanguage={setLanguage} />;
   }
   // 公开十周年纪念馆独立路由，无需登录。
   if (window.location.pathname.startsWith('/hall-of-honor')) {

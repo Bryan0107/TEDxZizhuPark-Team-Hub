@@ -4,6 +4,7 @@ import App from './App';
 import { initA11yPrefs } from './accessibility';
 import './styles.css';
 import './login.css';
+import './help.css';
 import './features.css';
 import './mobile.css';
 import './openmic.css';
